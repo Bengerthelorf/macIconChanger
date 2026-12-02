@@ -4,6 +4,28 @@
     <channel>
         <title>IconChanger</title>
         <item>
+                    <title>Version 1.5.1-pre.4</title>
+                    <link>https://github.com/Bengerthelorf/macIconChanger</link>
+                    <sparkle:version>5010501500400</sparkle:version>
+                    <sparkle:shortVersionString>1.5.1-pre.4</sparkle:shortVersionString>
+                    <pubDate>Wed, 02 Dec 2026 16:03:22 +0000</pubDate>
+                    <sparkle:channel>beta</sparkle:channel>
+                    <enclosure url="https://github.com/Bengerthelorf/macIconChanger/releases/download/v1.5.1-pre.4/IconChanger.dmg"
+                    sparkle:edSignature="p1IfdsLNNoJZwQObB2n+1X+UH0kvWt0MrPeBskgGFdbrLBZx4UU4Fm/csXkxB0u38a+0inelboF/cjlL3d7nCQ==" length="8923288"
+                    type="application/octet-stream"/>
+                    <description>
+                        <![CDATA[
+                    <h2>Version 1.5.1-pre.4</h2>
+                    <ul>
+                        <li>Add animated macOS icon cropping to the application preview</li>
+                        <li>Publish Homebrew metadata through verified tap pull requests</li>
+                        <li>test: normalize temporary discovery fixture paths</li>
+                        <li><strong>Fixed:</strong> improve app discovery and resilient icon search</li>
+                    </ul>
+                        ]]>
+                    </description>
+                </item>
+        <item>
                     <title>Version 1.5.1-pre.3.fix.1</title>
                     <link>https://github.com/Bengerthelorf/macIconChanger</link>
                     <sparkle:version>5010501500301</sparkle:version>
