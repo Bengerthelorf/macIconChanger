@@ -60,6 +60,12 @@ struct ImageViewCore: View {
     }
 }
 
+private struct HeldIcon {
+    let artwork: NSImage
+    var center: CGPoint
+    var feed: IconCropWell.Feed?
+}
+
 /// All input routes share the same preview and explicit application action.
 struct IconApplicationPreview: View {
     let image: NSImage
@@ -70,21 +76,27 @@ struct IconApplicationPreview: View {
     @State private var didApply = false
     @State private var errorMessage: String?
     @State private var snapshot: IconUndoSnapshot?
+    @State private var cropBounds = CGRect.zero
+    @State private var held: HeldIcon?
+    @State private var cut: IconCropWell.Cut?
+    @GestureState private var trackingDrag = false
+    @State private var cancelledDrag = false
+
+    private var currentImage: NSImage {
+        snapshot?.image ?? NSWorkspace.shared.icon(forFile: app.url.path)
+    }
 
     var body: some View {
         VStack(spacing: 20) {
             Text(app.name).font(.title2.bold()).lineLimit(2)
-            HStack(spacing: 32) {
-                VStack(spacing: 8) {
-                    Image(nsImage: snapshot?.image ?? NSWorkspace.shared.icon(forFile: app.url.path))
-                        .resizable().scaledToFit().frame(width: 96, height: 96)
-                    Text("Current").foregroundStyle(.secondary)
-                }
+            HStack(alignment: .top, spacing: 32) {
+                iconPreview(currentImage, title: "Current")
                 Image(systemName: "arrow.right").foregroundStyle(.secondary)
-                VStack(spacing: 8) {
-                    Image(nsImage: image).resizable().scaledToFit().frame(width: 96, height: 96)
-                    Text("Selected").foregroundStyle(.secondary)
-                }
+                    .frame(height: 96)
+                iconPreview(image, title: "Selected")
+            }
+            if !didApply || cut != nil {
+                cropArea
             }
             Text(didApply ? "Icon applied successfully." : "Preview only. Choose Apply to change this icon.")
                 .font(.callout).foregroundStyle(.secondary)
@@ -105,7 +117,13 @@ struct IconApplicationPreview: View {
                 }
                 Spacer()
                 if !didApply {
-                    Button("Apply Icon") { apply(undo: false) }
+                    if cut != nil {
+                        Button("Remove Crop") {
+                            cut = nil
+                            errorMessage = nil
+                        }
+                    }
+                    Button(cut == nil ? "Apply Icon" : "Apply Cropped Icon") { apply(undo: false) }
                         .keyboardShortcut(.defaultAction)
                         .buttonStyle(.borderedProminent)
                 }
@@ -113,8 +131,117 @@ struct IconApplicationPreview: View {
             .disabled(isApplying)
         }
         .padding(24)
-        .frame(width: 420)
+        .frame(minWidth: 440)
+        .overlay(alignment: .topLeading) {
+            if let held, held.feed == nil {
+                Image(nsImage: held.artwork)
+                    .resizable().scaledToFit().frame(width: 96, height: 96)
+                    .position(held.center)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
+        .coordinateSpace(name: IconCropWell.sheetSpace)
+        .onChange(of: trackingDrag) { active in
+            if !active {
+                held = nil
+                cancelledDrag = false
+            }
+        }
+        .onExitCommand {
+            if held != nil {
+                held = nil
+                cancelledDrag = true
+            } else if !isApplying {
+                dismiss()
+            }
+        }
         .interactiveDismissDisabled(isApplying)
+    }
+
+    private func iconPreview(_ icon: NSImage, title: LocalizedStringKey) -> some View {
+        VStack(spacing: 8) {
+            GeometryReader { geometry in
+                let frame = geometry.frame(in: .named(IconCropWell.sheetSpace))
+                Image(nsImage: icon)
+                    .resizable().scaledToFit().frame(width: 96, height: 96)
+                    .contentShape(Rectangle())
+                    .gesture(iconDrag(icon, from: frame))
+            }
+            .frame(width: 96, height: 96)
+            Text(title).foregroundStyle(.secondary)
+        }
+    }
+
+    private func iconDrag(_ icon: NSImage, from frame: CGRect) -> some Gesture {
+        DragGesture(minimumDistance: 4, coordinateSpace: .named(IconCropWell.sheetSpace))
+            .updating($trackingDrag) { _, active, _ in active = true }
+            .onChanged { value in
+                guard !isApplying, !didApply, !cancelledDrag else { return }
+                let center = CGPoint(x: frame.midX + value.translation.width,
+                                     y: frame.midY + value.translation.height)
+                if held?.feed != nil && cropBounds.contains(value.location) { return }
+                var drag = held ?? HeldIcon(artwork: icon, center: center)
+                drag.center = center
+                if cropBounds.contains(value.location) {
+                    if drag.feed == nil { drag.feed = IconCropWell.Feed(origin: center) }
+                } else {
+                    drag.feed = nil
+                }
+                held = drag
+            }
+            .onEnded { value in
+                defer { held = nil }
+                guard !isApplying, !didApply, !cancelledDrag, cropBounds.contains(value.location) else { return }
+                // A fast release can be the very first event inside the landing area.
+                let center = CGPoint(x: frame.midX + value.translation.width,
+                                     y: frame.midY + value.translation.height)
+                crop(held?.artwork ?? icon, feed: held?.feed ?? IconCropWell.Feed(origin: center))
+            }
+    }
+
+    private var cropArea: some View {
+        let targeted = held?.feed != nil
+        return VStack(spacing: 4) {
+            // Keep the landing point in place when the work surface unfolds beneath it.
+            if targeted || cut != nil {
+                Text(targeted ? "Release to Crop" : "Cropped")
+                    .font(.callout).foregroundStyle(Color.accentColor)
+                    .frame(height: 24)
+                IconCropWell(source: held?.artwork ?? image, feed: held?.feed, cut: targeted ? nil : cut)
+            } else {
+                Button {
+                    crop(image)
+                } label: {
+                    Label(held != nil ? "Drag to Crop" : "Crop", systemImage: "crop")
+                        .font(.callout)
+                        .padding(.horizontal, 8)
+                        .frame(minHeight: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).foregroundStyle(.secondary)
+                .disabled(isApplying || didApply)
+                .accessibilityLabel("Crop selected icon")
+                .help("Drag an icon here, or click to crop the selected icon.")
+            }
+        }
+        .frame(width: 160)
+        .contentShape(Rectangle())
+        .onGeometryChange(for: CGRect.self) { geometry in
+            geometry.frame(in: .named(IconCropWell.sheetSpace))
+        } action: { bounds in
+            cropBounds = bounds
+        }
+    }
+
+    @discardableResult
+    private func crop(_ input: NSImage, feed: IconCropWell.Feed? = nil) -> Bool {
+        guard let result = MacIconCrop.render(input) else {
+            errorMessage = NSLocalizedString("Unable to crop this image.", comment: "Icon crop error")
+            return false
+        }
+        cut = IconCropWell.Cut(source: input, image: result, feed: feed)
+        errorMessage = nil
+        return true
     }
 
     private func apply(undo: Bool) {
@@ -123,13 +250,15 @@ struct IconApplicationPreview: View {
         errorMessage = nil
         if !undo { snapshot = IconManager.shared.captureUndoSnapshot(for: app) }
         let original = snapshot
+        let imageToApply = cut?.image ?? image
+        let applicationSource: IconApplicationSource = cut == nil ? source : .local
         Task {
             do {
                 try await Task.detached(priority: .userInitiated) {
                     if undo, let original {
                         try IconManager.shared.restoreUndoSnapshot(original, app: app)
                     } else {
-                        try IconManager.shared.setImage(image, app: app, source: source)
+                        try IconManager.shared.setImage(imageToApply, app: app, source: applicationSource)
                     }
                 }.value
                 didApply = !undo

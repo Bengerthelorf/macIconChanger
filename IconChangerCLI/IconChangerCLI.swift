@@ -978,10 +978,11 @@ struct ValidateCommand: ParsableCommand {
         print("  Light/Dark:  \(appearanceSlotCount)")
         print("  Settings:    \(config.settings?.count ?? 0)")
 
-        let totalIconSize = config.cachedIcons.reduce(0) { $0 + $1.iconData.count }
-            + config.appearanceIcons.reduce(0) {
-                $0 + ($1.lightIconData?.count ?? 0) + ($1.darkIconData?.count ?? 0)
-            }
+        let cachedIconSize = config.cachedIcons.reduce(0) { $0 + $1.iconData.count }
+        let appearanceIconSize = config.appearanceIcons.reduce(0) { total, icon in
+            total + (icon.lightIconData?.count ?? 0) + (icon.darkIconData?.count ?? 0)
+        }
+        let totalIconSize = cachedIconSize + appearanceIconSize
         print("  Icon data:   \(ByteCountFormatter.string(fromByteCount: Int64(totalIconSize), countStyle: .file))")
 
         if !warnings.isEmpty {

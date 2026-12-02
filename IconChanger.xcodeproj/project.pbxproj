@@ -26,6 +26,7 @@
 		A30000350000000100000003 /* SetupHealth.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000350000000100000001 /* SetupHealth.swift */; };
 		A30000350000000100000004 /* SetupMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000350000000100000002 /* SetupMonitor.swift */; };
 		A30000360000000100000002 /* IconInteractionPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000360000000100000001 /* IconInteractionPolicy.swift */; };
+		A30000410000000100000002 /* MacIconCrop.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000410000000100000001 /* MacIconCrop.swift */; };
 		A30000300000000100000002 /* SudoPermissionProbePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000300000000100000001 /* SudoPermissionProbePolicy.swift */; };
 		A30000240000000100000003 /* IconAppearancePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000240000000100000001 /* IconAppearancePolicy.swift */; };
 		A30000240000000100000004 /* IconAppearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000240000000100000002 /* IconAppearance.swift */; };
@@ -33,6 +34,7 @@
 		43AC17352E991DBA0093962C /* IconStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43AC17342E991DBA0093962C /* IconStyle.swift */; };
 		684311E1DAA0EE528A75D6B4 /* SetAliasNameView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 684312DDF57DD3F7FD140291 /* SetAliasNameView.swift */; };
 		684312FB180B32D3350C6687 /* ImageViewCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68431B5BF95B69F7A3E9C314 /* ImageViewCore.swift */; };
+		A30000420000000100000002 /* IconCropWell.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000420000000100000001 /* IconCropWell.swift */; };
 		684313DDC8758B6A23980300 /* PermissionRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6843168B503282547D31EC35 /* PermissionRequest.swift */; };
 		684314A1977FA2DF04BCD0F2 /* LocalImageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6843102ECDF4DE9417AD9634 /* LocalImageView.swift */; };
 		684319A985908FD7F396A2B9 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 684311E6ADA4C380BC5296B0 /* SettingsView.swift */; };
@@ -119,6 +121,7 @@
 		A30000350000000100000001 /* SetupHealth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupHealth.swift; sourceTree = "<group>"; };
 		A30000350000000100000002 /* SetupMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupMonitor.swift; sourceTree = "<group>"; };
 		A30000360000000100000001 /* IconInteractionPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IconInteractionPolicy.swift; sourceTree = "<group>"; };
+		A30000410000000100000001 /* MacIconCrop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacIconCrop.swift; sourceTree = "<group>"; };
 		A30000300000000100000001 /* SudoPermissionProbePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SudoPermissionProbePolicy.swift; sourceTree = "<group>"; };
 		A30000240000000100000001 /* IconAppearancePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IconAppearancePolicy.swift; sourceTree = "<group>"; };
 		A30000240000000100000002 /* IconAppearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IconAppearance.swift; sourceTree = "<group>"; };
@@ -134,6 +137,7 @@
 		68431A145EE994BD86061133 /* AliasNameCore.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AliasNameCore.swift; sourceTree = "<group>"; };
 		68431AB7EEBD9DCD4429645F /* ImageView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ImageView.swift; sourceTree = "<group>"; };
 		68431B5BF95B69F7A3E9C314 /* ImageViewCore.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ImageViewCore.swift; sourceTree = "<group>"; };
+		A30000420000000100000001 /* IconCropWell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IconCropWell.swift; sourceTree = "<group>"; };
 		68431E71D50DCD6E570EC101 /* ApplicationSettingsView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ApplicationSettingsView.swift; sourceTree = "<group>"; };
 		68431EB0D4F0448EC3F269CE /* ApplicationFolderSettingsView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ApplicationFolderSettingsView.swift; sourceTree = "<group>"; };
 		900D1CE8281934C7007ABB12 /* IconChangerApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IconChangerApp.swift; sourceTree = "<group>"; };
@@ -217,6 +221,7 @@
 				6843102ECDF4DE9417AD9634 /* LocalImageView.swift */,
 				68431AB7EEBD9DCD4429645F /* ImageView.swift */,
 				68431B5BF95B69F7A3E9C314 /* ImageViewCore.swift */,
+				A30000420000000100000001 /* IconCropWell.swift */,
 				A20000010311000200000003 /* FavoriteImageView.swift */,
 				A20000010311000200000004 /* HistoryImageView.swift */,
 			);
@@ -312,6 +317,7 @@
 				A30000350000000100000001 /* SetupHealth.swift */,
 				A30000350000000100000002 /* SetupMonitor.swift */,
 				A30000360000000100000001 /* IconInteractionPolicy.swift */,
+				A30000410000000100000001 /* MacIconCrop.swift */,
 				A30000300000000100000001 /* SudoPermissionProbePolicy.swift */,
 				A30000240000000100000001 /* IconAppearancePolicy.swift */,
 				A30000240000000100000002 /* IconAppearance.swift */,
@@ -551,6 +557,7 @@
 				2FC131622D8F7DB000F60B19 /* IconCache.swift in Sources */,
 				68431D584237DD997A7513DA /* ImageView.swift in Sources */,
 				684312FB180B32D3350C6687 /* ImageViewCore.swift in Sources */,
+				A30000420000000100000002 /* IconCropWell.swift in Sources */,
 				684311E1DAA0EE528A75D6B4 /* SetAliasNameView.swift in Sources */,
 				C6E571DA2EA2319C00EC9E5E /* IconImageLoader.swift in Sources */,
 				2FC1318B2D8FB37B00F60B19 /* AppDelegate.swift in Sources */,
@@ -567,6 +574,7 @@
 				A30000350000000100000003 /* SetupHealth.swift in Sources */,
 				A30000350000000100000004 /* SetupMonitor.swift in Sources */,
 				A30000360000000100000002 /* IconInteractionPolicy.swift in Sources */,
+				A30000410000000100000002 /* MacIconCrop.swift in Sources */,
 				A30000300000000100000002 /* SudoPermissionProbePolicy.swift in Sources */,
 				A30000240000000100000003 /* IconAppearancePolicy.swift in Sources */,
 				A30000240000000100000004 /* IconAppearance.swift in Sources */,

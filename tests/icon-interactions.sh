@@ -12,6 +12,13 @@ swiftc \
 
 "$TEST_ROOT/icon-interaction-tests"
 
+swiftc \
+    "$REPO_ROOT/IconChanger/Services/MacIconCrop.swift" \
+    "$REPO_ROOT/IconChanger/Views/ImageView/IconCropWell.swift" \
+    "$REPO_ROOT/tests/mac-icon-crop.swift" \
+    -o "$TEST_ROOT/icon-crop-tests"
+"$TEST_ROOT/icon-crop-tests"
+
 grep -Fq \
     'key: IconFetchInteractionPolicy.automaticallyLoadIconsKey' \
     "$REPO_ROOT/IconChanger/Utilities/AppSettings.swift"
