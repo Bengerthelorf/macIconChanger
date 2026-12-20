@@ -4,6 +4,32 @@
     <channel>
         <title>IconChanger</title>
         <item>
+                    <title>Version 1.5.1-rc.1</title>
+                    <link>https://github.com/Bengerthelorf/macIconChanger</link>
+                    <sparkle:version>5010501700100</sparkle:version>
+                    <sparkle:shortVersionString>1.5.1-rc.1</sparkle:shortVersionString>
+                    <pubDate>Sun, 20 Dec 2026 03:16:22 +0000</pubDate>
+                    <sparkle:channel>beta</sparkle:channel>
+                    <enclosure url="https://github.com/Bengerthelorf/macIconChanger/releases/download/v1.5.1-rc.1/IconChanger.dmg"
+                    sparkle:edSignature="QfnxcwNCWEtNkeWDTl2vgeHoZehHL2RCNqFB7MDjhNhPo4nSY2MYX9AEYwAyVdsvk6PykfQpFzRpjice7D+0AA==" length="9552953"
+                    type="application/octet-stream"/>
+                    <description>
+                        <![CDATA[
+                    <h2>Version 1.5.1-rc.1</h2>
+                    <ul>
+                        <li>Update Sparkle to 2.11.0 for safer app updates</li>
+                        <li><strong>Fixed:</strong> keep original images safe during import and keep folder and search selections in sync</li>
+                        <li>Show high-resolution icons on demand and keep crop previews side by side</li>
+                        <li><strong>New:</strong> resize icon grids and edit aliases with native Settings controls</li>
+                        <li><strong>Fixed:</strong> restore light and dark icons after app updates and report setup failures clearly</li>
+                        <li><strong>Fixed:</strong> preserve display preferences in app and CLI configuration backups</li>
+                        <li>Improve Russian and Chinese translations throughout the app</li>
+                        <li><strong>Docs:</strong> clarify helper permissions, folder selection and crop shortcuts</li>
+                    </ul>
+                        ]]>
+                    </description>
+                </item>
+        <item>
                     <title>Version 1.5.1-pre.4</title>
                     <link>https://github.com/Bengerthelorf/macIconChanger</link>
                     <sparkle:version>5010501500400</sparkle:version>
