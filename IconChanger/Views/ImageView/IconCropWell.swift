@@ -1,10 +1,11 @@
 import SwiftUI
 
 struct IconCropWell: View {
+    static let side: CGFloat = 124
     static let sheetSpace = "IconApplicationPreview"
 
     struct Feed {
-        static let duration: TimeInterval = 0.30
+        static let duration: TimeInterval = 0.22
         let origin: CGPoint   // Center of the dragged artwork in sheet coordinates.
         let started: Date
 
@@ -48,7 +49,7 @@ struct IconCropWell: View {
                 if let cut {
                     Image(nsImage: cut.image).resizable().scaledToFit()
                 } else {
-                    IconCutFrame(artwork: source)
+                    Image(nsImage: source).resizable().scaledToFit()
                 }
             } else {
                 // A quick release keeps the same landing clock. A held icon rests on the paper.
@@ -57,15 +58,22 @@ struct IconCropWell: View {
                 let dates = (feedFrames + cutFrames).sorted()
                 TimelineView(.explicit(dates)) { tick in
                     let date = max(Date(), tick.date)
-                    let origin = landing.map { CGPoint(x: $0.origin.x - bed.minX, y: $0.origin.y - bed.minY) }
+                    // Work in the trimmer's 96-point coordinate space. Translate the
+                    // actual drag origin so release and click converge on the same cut.
+                    let scale = IconCropWell.side / IconCutFrame.side
+                    let origin = landing.map { CGPoint(x: ($0.origin.x - bed.minX) / scale,
+                                                       y: ($0.origin.y - bed.minY) / scale) }
                     IconCutFrame(artwork: cut?.source ?? source, result: cut?.image,
                                  elapsed: cut.map { max(0, date.timeIntervalSince($0.started)) } ?? 0,
                                  feedOrigin: origin, feedRemaining: landing?.remaining(at: date) ?? 0)
+                        .frame(width: IconCutFrame.side, height: IconCutFrame.side)
+                        .scaleEffect(scale)
+                        .frame(width: Self.side, height: Self.side)
                 }
                 .id(cut?.started ?? landing?.started)
             }
         }
-        .frame(width: 96, height: 96)
+        .frame(width: Self.side, height: Self.side)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -76,7 +84,8 @@ struct IconCropWell: View {
 }
 
 struct IconCutFrame: View {
-    static let duration: TimeInterval = 1.30
+    static let side: CGFloat = 96
+    static let duration: TimeInterval = 0.94
     var artwork: NSImage?
     var result: NSImage?
     var elapsed: TimeInterval = 0
@@ -85,6 +94,8 @@ struct IconCutFrame: View {
 
     // The two transparent tool layers share a 288 px artboard, displayed at 96 pt.
     // The print sits on the sheet, immediately to the left of the transparent clamp.
+    private static let trimmer = NSImage(named: "CropPaperTrimmer") ?? NSImage()
+    private static let blade = NSImage(named: "CropTrimmerBlade") ?? NSImage()
     private let printSide: CGFloat = 39
     private let printCenter = CGPoint(x: 46, y: 44)
     private let hinge = UnitPoint(x: 220.0 / 288, y: 53.0 / 288)
@@ -93,21 +104,26 @@ struct IconCutFrame: View {
         if let result, elapsed >= Self.duration {
             Image(nsImage: result).resizable().scaledToFit()
         } else {
-            let down = ease(from: 0.14, to: 0.59)
-            let flash = ease(from: 0.59, to: 0.70) * (1 - ease(from: 0.72, to: 0.90))
-            let removed = ease(from: 0.76, to: 1.00)
-            let lift = ease(from: 0.70, to: Self.duration)
-            let toolOpacity = 1 - ease(from: 0.86, to: 1.23)
-            let side = printSide + (96 * MacIconCrop.bodyFraction - printSide) * lift
+            let entry = feedOrigin == nil ? 1 - ease(from: 0, to: 0.22) : feedRemaining
+            let down = ease(from: 0.24, to: 0.49)
+            let flash = ease(from: 0.44, to: 0.50) * (1 - ease(from: 0.53, to: 0.66))
+            let removed = ease(from: 0.50, to: 0.67)
+            let lift = ease(from: 0.58, to: Self.duration)
+            let toolOpacity = (1 - entry) * (1 - ease(from: 0.62, to: 0.85))
+            let side = printSide + (Self.side * MacIconCrop.bodyFraction - printSide) * lift
+            let toolScale = 1 - 0.10 * (1 - toolOpacity)
 
             ZStack {
-                Image("CropPaperTrimmer").resizable().opacity(toolOpacity)
+                Image(nsImage: Self.trimmer).resizable()
+                    .shadow(color: .black.opacity(0.15), radius: 2, y: 2)
+                    .scaleEffect(toolScale)
+                    .opacity(toolOpacity)
                 if let artwork {
-                    let moving = feedRemaining
-                    let origin = feedOrigin ?? printCenter
+                    let moving = entry
+                    let origin = feedOrigin ?? CGPoint(x: Self.side / 2, y: Self.side / 2)
                     let center = CGPoint(x: printCenter.x + (origin.x - printCenter.x) * moving,
                                          y: printCenter.y + (origin.y - printCenter.y) * moving)
-                    let fit = 96 / max(1, max(artwork.size.width, artwork.size.height))
+                    let fit = Self.side / max(1, max(artwork.size.width, artwork.size.height))
                     let size = CGSize(width: side + (artwork.size.width * fit - side) * moving,
                                       height: side + (artwork.size.height * fit - side) * moving)
                     Group {
@@ -122,15 +138,18 @@ struct IconCutFrame: View {
                     .position(x: center.x + (48 - center.x) * lift,
                               y: center.y + (48 - center.y) * lift)
                 }
-                // From overhead a lowering lever projects farther down the bed.
-                // Keep its pivot fixed and tighten its shadow as the blade meets the paper.
-                Image("CropTrimmerBlade").resizable()
-                    .scaleEffect(x: 1, y: 1 + 0.38 * down, anchor: hinge)
-                    .shadow(color: .black.opacity(0.22 - 0.15 * down),
-                            radius: 0.8 - 0.6 * down, x: 0.8 * (1 - down), y: 0.9 * (1 - down))
+                // The raised handle is foreshortened. Rotate the full-length lever
+                // about the pin and tighten its contact shadow as it meets the bed.
+                Image(nsImage: Self.blade).resizable()
+                    .scaleEffect(x: 1, y: 1.38, anchor: hinge)
+                    .rotation3DEffect(.degrees(43 * (1 - down)), axis: (x: 1, y: 0, z: 0),
+                                      anchor: hinge, perspective: 0.14)
+                    .shadow(color: .black.opacity(0.28 - 0.15 * down),
+                            radius: 1.5 - 1.2 * down, x: 1.8 * (1 - down), y: 2 * (1 - down))
+                    .scaleEffect(toolScale)
                     .opacity(toolOpacity)
             }
-            .frame(width: 96, height: 96)
+            .frame(width: Self.side, height: Self.side)
         }
     }
 

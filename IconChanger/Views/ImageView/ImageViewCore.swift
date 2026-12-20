@@ -1,18 +1,44 @@
 //
-//  LocalImageCore.swift
+//  ImageViewCore.swift
 //  IconChanger
 //
 
 import SwiftUI
-import LaunchPadManagerDBHelper
-import QuartzCore
+
+/// Transparent monochrome bundle resources can disappear into a matching
+/// window background. The contrast surface belongs only to the preview.
+private struct IconContrast: ViewModifier {
+    var isThumbnail = false
+    let image: NSImage
+    @Environment(\.colorScheme) private var scheme
+    @State private var tone: IconArtworkTone = .mixed
+
+    func body(content: Content) -> some View {
+        let lowContrast = (scheme == .dark && tone == .dark) || (scheme == .light && tone == .light)
+        content
+            .scaleEffect(isThumbnail && lowContrast ? 0.76 : 1)
+            .background {
+                if lowContrast {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(.primary.opacity(0.32))
+                        .padding(isThumbnail ? 3 : -3)
+                }
+            }
+            .task(id: ObjectIdentifier(image)) {
+                tone = IconArtworkTone.sample(image)
+            }
+    }
+}
 
 struct ImageViewCore: View {
     @Binding var nsimage: NSImage?
     let setPath: AppItem
     @State private var showPreview = false
+    @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var isLoading: Bool
     let applicationSource: IconApplicationSource
+    let originalURL: URL?
     let iconDescription: String
 
     init(
@@ -20,12 +46,14 @@ struct ImageViewCore: View {
         setPath: AppItem,
         isLoading: Binding<Bool> = .constant(true),
         applicationSource: IconApplicationSource = .local,
+        originalURL: URL? = nil,
         iconDescription: String = ""
     ) {
         self._nsimage = nsimage
         self.setPath = setPath
         self._isLoading = isLoading
         self.applicationSource = applicationSource
+        self.originalURL = originalURL
         self.iconDescription = iconDescription
     }
 
@@ -34,9 +62,13 @@ struct ImageViewCore: View {
             if let image = nsimage {
                 Button { showPreview = true } label: {
                     Image(nsImage: image).resizable().scaledToFit()
+                        .modifier(IconContrast(isThumbnail: true, image: image))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .scaleEffect(hovering && !reduceMotion ? 1.04 : 1)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovering)
+                .onHover { hovering = $0 }
                 .help("Preview this icon before applying it")
                 .accessibilityLabel(Text(iconDescription.isEmpty
                     ? String(format: NSLocalizedString("Preview icon for %@", comment: "Icon button"), setPath.name)
@@ -54,9 +86,48 @@ struct ImageViewCore: View {
         }
         .sheet(isPresented: $showPreview) {
             if let image = nsimage {
-                IconApplicationPreview(image: image, app: setPath, source: applicationSource)
+                if let originalURL {
+                    RemoteIconPreview(thumbnail: image, originalURL: originalURL, app: setPath)
+                        .id(originalURL)
+                } else {
+                    IconApplicationPreview(image: image, app: setPath, source: applicationSource)
+                }
             }
         }
+    }
+}
+
+private struct RemoteIconPreview: View {
+    let thumbnail: NSImage
+    let originalURL: URL
+    let app: AppItem
+    @State private var selected: NSImage?
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        IconApplicationPreview(image: selected ?? thumbnail, app: app, source: .remote)
+            .disabled(selected == nil)
+            .allowsHitTesting(selected != nil)
+            .overlay(alignment: .bottom) {
+                if selected == nil {
+                    HStack {
+                        ProgressView("Loading icon").controlSize(.small)
+                        Spacer()
+                        Button("Cancel") { dismiss() }
+                            .keyboardShortcut(.cancelAction)
+                        Button("Use Preview Image") { selected = thumbnail }
+                    }
+                    .padding(22)
+                    .frame(minHeight: 76)
+                    .background(Color(nsColor: .windowBackgroundColor))
+                }
+            }
+            .task {
+                let best = await IconImageLoader.shared.bestImage(originalURL: originalURL, thumbnail: thumbnail)
+                // Keep the user's choice if the original arrives after they started editing.
+                guard !Task.isCancelled, selected == nil else { return }
+                selected = best
+            }
     }
 }
 
@@ -73,6 +144,7 @@ struct IconApplicationPreview: View {
     var source: IconApplicationSource = .local
     @Environment(\.dismiss) private var dismiss
     @State private var isApplying = false
+    @State private var undoing = false
     @State private var didApply = false
     @State private var errorMessage: String?
     @State private var snapshot: IconUndoSnapshot?
@@ -82,60 +154,103 @@ struct IconApplicationPreview: View {
     @GestureState private var trackingDrag = false
     @State private var cancelledDrag = false
 
-    private var currentImage: NSImage {
-        snapshot?.image ?? NSWorkspace.shared.icon(forFile: app.url.path)
+    @State private var originalIcon: NSImage
+
+    init(image: NSImage, app: AppItem, source: IconApplicationSource = .local) {
+        self.image = image
+        self.app = app
+        self.source = source
+        _originalIcon = State(initialValue: NSWorkspace.shared.icon(forFile: app.id))
+    }
+
+    private var outputTitle: LocalizedStringKey {
+        if didApply { return "Current" }
+        return cut == nil ? "Selected" : "Cropped"
     }
 
     var body: some View {
-        VStack(spacing: 20) {
-            Text(app.name).font(.title2.bold()).lineLimit(2)
-            HStack(alignment: .top, spacing: 32) {
-                iconPreview(currentImage, title: "Current")
-                Image(systemName: "arrow.right").foregroundStyle(.secondary)
-                    .frame(height: 96)
-                iconPreview(image, title: "Selected")
+        VStack(spacing: 16) {
+            Text(app.name)
+                .font(.title2.weight(.semibold))
+                .lineLimit(2)
+                .truncationMode(.middle)
+                .multilineTextAlignment(.center)
+                .help(app.url.displayPath())
+
+            HStack(alignment: .top, spacing: 24) {
+                iconPreview(originalIcon, title: didApply ? "Previous Icon" : "Current", isOutput: false)
+                Image(systemName: "arrow.forward")
+                    .font(.title2)
+                    .foregroundStyle(.tertiary)
+                    .frame(height: IconCropWell.side)
+                    .accessibilityHidden(true)
+                iconPreview(image, title: outputTitle, isOutput: true)
             }
-            if !didApply || cut != nil {
-                cropArea
-            }
-            Text(didApply ? "Icon applied successfully." : "Preview only. Choose Apply to change this icon.")
-                .font(.callout).foregroundStyle(.secondary)
-            if let errorMessage {
-                Text(errorMessage).foregroundStyle(.red).font(.callout)
-                    .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-            }
-            if isApplying {
-                ProgressView("Applying icon…")
-                Text("Please wait for the current operation to finish.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            HStack {
-                Button(didApply ? "Done" : "Cancel") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                if didApply, snapshot != nil {
-                    Button("Undo") { apply(undo: true) }
-                }
-                Spacer()
-                if !didApply {
-                    if cut != nil {
-                        Button("Remove Crop") {
-                            cut = nil
-                            errorMessage = nil
-                        }
+            .padding(.vertical, 4)
+
+            Group {
+                if let errorMessage {
+                    Label {
+                        Text(errorMessage).textSelection(.enabled)
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                     }
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+                } else if isApplying {
+                    ProgressView(undoing ? "Restoring…" : "Applying icon…")
+                        .controlSize(.small)
+                } else if didApply {
+                    Label("Icon applied successfully.", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                        .symbolRenderingMode(.multicolor)
+                } else {
+                    Text("Preview only. Choose Apply to change this icon.")
+                        .font(.callout).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+            }
+            .frame(minHeight: 20)
+
+            Divider()
+            HStack(spacing: 10) {
+                if didApply {
+                    Button("Undo") { apply(undo: true) }
+                        .keyboardShortcut("z", modifiers: .command)
+                    Spacer()
+                    Button("Done") { dismiss() }
+                        .keyboardShortcut(.defaultAction)
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        cropArea.fixedSize()
+                        cropArea.labelStyle(.iconOnly).fixedSize()
+                    }
+                    .onGeometryChange(for: CGRect.self) { geometry in
+                        geometry.frame(in: .named(IconCropWell.sheetSpace)).insetBy(dx: -10, dy: -12)
+                    } action: { bounds in
+                        cropBounds = bounds
+                    }
+                    Spacer(minLength: 8)
+                    Button("Cancel") { dismiss() }
+                        .keyboardShortcut(.cancelAction)
+                        .fixedSize()
                     Button(cut == nil ? "Apply Icon" : "Apply Cropped Icon") { apply(undo: false) }
                         .keyboardShortcut(.defaultAction)
-                        .buttonStyle(.borderedProminent)
+                        .fixedSize()
                 }
             }
+            .frame(minHeight: 28)
             .disabled(isApplying)
         }
-        .padding(24)
-        .frame(minWidth: 440)
+        .padding(22)
+        .frame(width: 490)
+        .fixedSize(horizontal: false, vertical: true)
         .overlay(alignment: .topLeading) {
             if let held, held.feed == nil {
                 Image(nsImage: held.artwork)
-                    .resizable().scaledToFit().frame(width: 96, height: 96)
+                    .resizable().scaledToFit()
+                    .frame(width: IconCropWell.side, height: IconCropWell.side)
+                    .shadow(color: .black.opacity(0.18), radius: 6, y: 4)
                     .position(held.center)
                     .allowsHitTesting(false).accessibilityHidden(true)
             }
@@ -158,17 +273,31 @@ struct IconApplicationPreview: View {
         .interactiveDismissDisabled(isApplying)
     }
 
-    private func iconPreview(_ icon: NSImage, title: LocalizedStringKey) -> some View {
-        VStack(spacing: 8) {
+    private func iconPreview(_ icon: NSImage, title: LocalizedStringKey, isOutput: Bool) -> some View {
+        let output = held?.feed == nil ? (cut?.image ?? icon) : (held?.artwork ?? icon)
+        return VStack(spacing: 8) {
             GeometryReader { geometry in
                 let frame = geometry.frame(in: .named(IconCropWell.sheetSpace))
-                Image(nsImage: icon)
-                    .resizable().scaledToFit().frame(width: 96, height: 96)
-                    .contentShape(Rectangle())
-                    .gesture(iconDrag(icon, from: frame))
+                ZStack {
+                    if isOutput, cut != nil || held?.feed != nil {
+                        IconCropWell(source: held?.artwork ?? icon,
+                                     feed: held?.feed, cut: held?.feed == nil ? cut : nil)
+                    } else {
+                        Image(nsImage: icon).resizable().scaledToFit()
+                    }
+                }
+                .frame(width: IconCropWell.side, height: IconCropWell.side)
+                .modifier(IconContrast(image: isOutput ? output : icon))
+                .contentShape(Rectangle())
+                // The crop already includes the Mac icon margins. Feeding it back
+                // through the mask would shrink the artwork on every drop.
+                .gesture(iconDrag(icon, from: frame), including: isOutput && cut != nil ? .none : .all)
+                .accessibilityHidden(true)
             }
-            .frame(width: 96, height: 96)
-            Text(title).foregroundStyle(.secondary)
+            .frame(width: IconCropWell.side, height: IconCropWell.side)
+            Text(title)
+                .font(.callout)
+                .foregroundStyle(isOutput && cut != nil && !didApply ? Color.accentColor : .secondary)
         }
     }
 
@@ -201,36 +330,27 @@ struct IconApplicationPreview: View {
 
     private var cropArea: some View {
         let targeted = held?.feed != nil
-        return VStack(spacing: 4) {
-            // Keep the landing point in place when the work surface unfolds beneath it.
-            if targeted || cut != nil {
-                Text(targeted ? "Release to Crop" : "Cropped")
-                    .font(.callout).foregroundStyle(Color.accentColor)
-                    .frame(height: 24)
-                IconCropWell(source: held?.artwork ?? image, feed: held?.feed, cut: targeted ? nil : cut)
+        return Button {
+            if cut != nil {
+                cut = nil
+                errorMessage = nil
             } else {
-                Button {
-                    crop(image)
-                } label: {
-                    Label(held != nil ? "Drag to Crop" : "Crop", systemImage: "crop")
-                        .font(.callout)
-                        .padding(.horizontal, 8)
-                        .frame(minHeight: 24)
-                        .contentShape(Rectangle())
+                crop(image)
+            }
+        } label: {
+            Label {
+                if held != nil {
+                    Text(targeted ? "Release to Crop" : "Drag to Crop")
+                } else {
+                    Text(cut == nil ? "Crop" : "Remove Crop")
                 }
-                .buttonStyle(.plain).foregroundStyle(.secondary)
-                .disabled(isApplying || didApply)
-                .accessibilityLabel("Crop selected icon")
-                .help("Drag an icon here, or click to crop the selected icon.")
+            } icon: {
+                Image(systemName: cut == nil || held != nil ? "crop" : "crop.rotate")
             }
         }
-        .frame(width: 160)
-        .contentShape(Rectangle())
-        .onGeometryChange(for: CGRect.self) { geometry in
-            geometry.frame(in: .named(IconCropWell.sheetSpace))
-        } action: { bounds in
-            cropBounds = bounds
-        }
+        .foregroundStyle(targeted ? Color.accentColor : .primary)
+        .accessibilityLabel(cut == nil ? "Crop selected icon" : "Remove Crop")
+        .help(cut == nil ? "Drag an icon here, or click to crop the selected icon." : "Remove Crop")
     }
 
     @discardableResult
@@ -246,6 +366,7 @@ struct IconApplicationPreview: View {
 
     private func apply(undo: Bool) {
         guard !isApplying else { return }
+        undoing = undo
         isApplying = true
         errorMessage = nil
         if !undo { snapshot = IconManager.shared.captureUndoSnapshot(for: app) }
@@ -264,9 +385,7 @@ struct IconApplicationPreview: View {
                 didApply = !undo
                 if undo { snapshot = nil }
             } catch {
-                errorMessage = (error as NSError).domain == "IconChanger.UIReview"
-                    ? error.localizedDescription
-                    : ChangeView.friendlyErrorMessage(error.localizedDescription, appPath: app.id)
+                errorMessage = error.localizedDescription
             }
             isApplying = false
         }
@@ -276,6 +395,8 @@ struct IconApplicationPreview: View {
 struct AppearanceIconContextMenuItems: View {
     let image: NSImage?
     let app: AppItem
+    var originalURL: URL? = nil
+    @MainActor private static var latestAssignments: [IconCacheSelectionTarget: UUID] = [:]
 
     var body: some View {
         ForEach(IconAppearance.allCases, id: \.self) { appearance in
@@ -283,13 +404,7 @@ struct AppearanceIconContextMenuItems: View {
                 assign(appearance)
             } label: {
                 Label(
-                    String(
-                        format: NSLocalizedString(
-                            "Set as %@ Icon",
-                            comment: "Context menu action for assigning a light or dark icon"
-                        ),
-                        appearance.displayName
-                    ),
+                    appearance == .light ? "Set as Light Icon" : "Set as Dark Icon",
                     systemImage: appearance.systemImage
                 )
             }
@@ -298,8 +413,20 @@ struct AppearanceIconContextMenuItems: View {
     }
 
     private func assign(_ appearance: IconAppearance) {
-        guard let imageCopy = image?.copy() as? NSImage else { return }
+        guard let image else { return }
+        let target = IconCacheSelectionTarget.appearance(app.id, appearance)
+        let token = UUID()
+        Self.latestAssignments[target] = token
         Task { @MainActor in
+            let selected: NSImage
+            if let originalURL {
+                selected = await IconImageLoader.shared.bestImage(originalURL: originalURL, thumbnail: image)
+            } else {
+                selected = image
+            }
+            guard Self.latestAssignments[target] == token else { return }
+            Self.latestAssignments.removeValue(forKey: target)
+            guard let imageCopy = selected.copy() as? NSImage else { return }
             do {
                 try await IconAppearanceSwitchService.shared.assign(
                     image: imageCopy,
@@ -318,76 +445,5 @@ struct AppearanceIconContextMenuItems: View {
                 alert.runModal()
             }
         }
-    }
-}
-
-
-struct SnackbarView: View {
-    @Binding var isPresented: Bool
-    var isSuccessful: Bool
-    var failureMessage: String
-
-    @State private var showAlert = false
-    @State private var alertMessage = ""
-
-    var body: some View {
-        Group {
-            if isPresented {
-                if isSuccessful {
-                    GeometryReader { geometry in
-                        ZStack {
-                            Image(systemName: "checkmark")
-                                    .resizable()
-                                    .frame(width: 48, height: 48)
-                                    .padding()
-                                    .background(VisualEffectBlur(material: .underWindowBackground, blendingMode: .withinWindow))
-                                    .cornerRadius(10)
-                                    .foregroundColor(Color(red: 0.24, green: 0.70, blue: 0.44)) // Light green
-                                    .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
-                        }
-                                .onAppear(perform: {
-                                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                                        withAnimation {
-                                            isPresented = false
-                                        }
-                                    }
-                                })
-                    }
-                } else {
-                    EmptyView()
-                            .onAppear(perform: {
-                                showAlert = true
-                                alertMessage = failureMessage
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                                    withAnimation {
-                                        isPresented = false
-                                    }
-                                }
-                            })
-                }
-            } else {
-                EmptyView()
-            }
-        }
-                .alert(isPresented: $showAlert) {
-                    Alert(title: Text("Error"), message: Text(alertMessage), dismissButton: .default(Text("OK")))
-                }
-    }
-}
-
-struct VisualEffectBlur: NSViewRepresentable {
-    var material: NSVisualEffectView.Material
-    var blendingMode: NSVisualEffectView.BlendingMode
-
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.material = material
-        view.blendingMode = blendingMode
-        return view
-    }
-
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
-        nsView.material = material
-        nsView.blendingMode = blendingMode
     }
 }

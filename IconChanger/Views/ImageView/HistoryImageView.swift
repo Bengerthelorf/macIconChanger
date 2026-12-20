@@ -43,12 +43,13 @@ struct HistoryImageView: View {
                     Label("Remove from History", systemImage: "trash")
                 }
             }
-            .overlay(alignment: .bottom) {
+            .safeAreaInset(edge: .bottom, spacing: 0) {
                 Text(entry.timestamp, style: .date)
-                    .font(.system(size: 8))
+                    .font(.caption2)
+                    .monospacedDigit()
                     .foregroundColor(.secondary)
                     .lineLimit(1)
-                    .padding(.bottom, 2)
+                    .allowsHitTesting(false)
             }
             .task(id: entry.id) {
                 let url = IconHistoryManager.shared.getIconURL(for: entry)
