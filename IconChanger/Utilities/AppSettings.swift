@@ -23,7 +23,11 @@ struct SettingDef {
 
 final class AppSettings: ObservableObject {
     static let shared = AppSettings()
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
     private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "IconChanger", category: "Settings")
 
     static let definitions: [SettingDef] = [
@@ -41,12 +45,13 @@ final class AppSettings: ObservableObject {
 
         // Display
         .init(key: "appAppearance",       type: .string("system"), flags: .exported),
-        .init(key: "showCustomIconBadge", type: .bool(false),      flags: .exported),
-        .init(key: "dockPreviewMode",     type: .string(""),       flags: .exported),
+        .init(key: IconGridLayout.sizeKey, type: .int(IconGridLayout.defaultSize), flags: .exported),
+        .init(key: "showCustomIconBadge", type: .bool(true),       flags: .exported),
+        .init(key: "dockPreviewMode",     type: .string("dockOnly"), flags: .exported),
         .init(key: "dockPreviewWallpaper", type: .bool(true),      flags: .exported),
         .init(key: "dockGlassIntensity",  type: .double(0.5),     flags: .exported),
-        .init(key: "wallpaperBleed",      type: .double(0.0),     flags: .exported),
-        .init(key: "wallpaperBlur",       type: .double(0.0),     flags: .exported),
+        .init(key: "wallpaperBleed",      type: .double(60),      flags: .exported),
+        .init(key: "wallpaperBlur",       type: .double(28),      flags: .exported),
 
         // Background service
         .init(key: "runInBackground", type: .bool(false), flags: .exported),
@@ -157,8 +162,8 @@ final class AppSettings: ObservableObject {
             guard def.flags.contains(.exported) else { continue }
             if def.flags.contains(.secured) && !includeSensitive { continue }
             guard let val = dict[def.key] else { continue }
-            guard accepts(val, for: def) else { continue }
-            setValue(val.value, for: def)
+            guard let value = importedValue(val, for: def) else { continue }
+            setValue(value, for: def)
             imported += 1
         }
         objectWillChange.send()
@@ -182,12 +187,17 @@ final class AppSettings: ObservableObject {
         return ""
     }
 
-    private func accepts(_ value: ConfigurationValue, for def: SettingDef) -> Bool {
+    private func importedValue(_ value: ConfigurationValue, for def: SettingDef) -> Any? {
         switch (def.type, value) {
+        case (.int, .int(let size)) where def.key == IconGridLayout.sizeKey:
+            return Int(IconGridLayout.size(for: size))
+        case (.double, .int(let number)):
+            // JSON encodes whole-valued slider settings such as 60.0 as 60.
+            return Double(number)
         case (.bool, .bool), (.int, .int), (.double, .double), (.string, .string):
-            return true
+            return value.value
         default:
-            return false
+            return nil
         }
     }
 }

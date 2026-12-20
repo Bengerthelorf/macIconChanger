@@ -1,5 +1,22 @@
 import Foundation
 
+enum IconGridLayout {
+    static let sizeKey = "iconGridSize"
+    static let defaultSize = 96
+    static let sizes = 64...192
+    static let spacing: CGFloat = 8
+    static let inset: CGFloat = 16
+
+    static func size(for storedValue: Int) -> CGFloat {
+        CGFloat(min(sizes.upperBound, max(sizes.lowerBound, storedValue)))
+    }
+
+    static func columnCount(width: CGFloat, iconSize: CGFloat) -> Int {
+        let available = max(0, width - 2 * inset)
+        return max(1, Int((available + spacing) / (iconSize + spacing)))
+    }
+}
+
 enum IconFetchInteractionEvent {
     case viewAppeared
     case styleChanged

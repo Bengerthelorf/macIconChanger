@@ -167,7 +167,9 @@ private enum ConfigurationValue: Codable {
 
     init?(_ value: Any) {
         switch value {
-        case let value as Bool: self = .bool(value)
+        // Property lists bridge 0 and 1 to NSNumber, both of which also cast to Bool.
+        case let number as NSNumber where CFGetTypeID(number) == CFBooleanGetTypeID():
+            self = .bool(number.boolValue)
         case let value as Int: self = .int(value)
         case let value as Double: self = .double(value)
         case let value as String: self = .string(value)
@@ -228,10 +230,11 @@ private struct StoredAppearanceIconConfig: Codable {
     var darkIconFileName: String?
     var lastAppliedAppearance: String?
     var updatedAt: Date
+    var appVersion: String?
 
     private enum CodingKeys: String, CodingKey {
         case appPath, appName, lightIconFileName, darkIconFileName
-        case lastAppliedAppearance, updatedAt
+        case lastAppliedAppearance, updatedAt, appVersion
     }
 
     init(from decoder: Decoder) throws {
@@ -245,6 +248,7 @@ private struct StoredAppearanceIconConfig: Codable {
             forKey: .lastAppliedAppearance
         )
         updatedAt = try values.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
+        appVersion = try values.decodeIfPresent(String.self, forKey: .appVersion)
     }
 }
 
@@ -609,7 +613,7 @@ struct SetIconCommand: ParsableCommand {
         do {
             try shell(command)
         } catch {
-            throw CLIError.iconSetFailed("Failed to set icon: \(error.localizedDescription)\n\nMake sure sudoers is configured. Run the IconChanger app to set up permissions.")
+            throw CLIError.iconSetFailed("Failed to set icon: \(error.localizedDescription)")
         }
 
         print("✓ Icon set successfully on \(URL(fileURLWithPath: resolvedApp).lastPathComponent)")
@@ -878,7 +882,7 @@ struct ExportCommand: ParsableCommand {
         let exportedSettingKeys: Set<String> = [
             "apiRetryCount", "apiTimeoutSeconds", "apiMonthlyLimit", "cacheAPIResults",
             "extendedSearch", "automaticallyLoadIcons", "appAppearance",
-            "showCustomIconBadge", "dockPreviewMode",
+            "iconGridSize", "showCustomIconBadge", "dockPreviewMode",
             "dockPreviewWallpaper", "dockGlassIntensity", "wallpaperBleed", "wallpaperBlur",
             "runInBackground", "showInDock", "showInMenuBar", "launchBehavior",
             "enableScheduledRestore", "scheduledRestoreInterval",
@@ -894,6 +898,9 @@ struct ExportCommand: ParsableCommand {
         }
         if exportedSettings["automaticallyLoadIcons"] == nil {
             exportedSettings["automaticallyLoadIcons"] = .bool(true)
+        }
+        if exportedSettings["iconGridSize"] == nil {
+            exportedSettings["iconGridSize"] = .int(96)
         }
         config.settings = exportedSettings
         let configData = try JSONEncoder().encode(config)
