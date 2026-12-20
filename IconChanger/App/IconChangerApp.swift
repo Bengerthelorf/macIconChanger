@@ -9,6 +9,7 @@ import Sparkle
 @main
 struct IconChangerApp: App {
     @StateObject var folderPermission = FolderPermission.shared
+    @FocusedValue(\.focusIconSearch) private var focusIconSearch
     private let updaterDelegate = UpdaterDelegate()
     private let updaterController: SPUStandardUpdaterController
 
@@ -49,6 +50,14 @@ struct IconChangerApp: App {
                 }
         }
         .commands {
+            SidebarCommands()
+            CommandGroup(after: .textEditing) {
+                if #available(macOS 15, *) {
+                    Button("Search apps and folders") { focusIconSearch?() }
+                        .keyboardShortcut("f", modifiers: .command)
+                        .disabled(focusIconSearch == nil)
+                }
+            }
             CommandGroup(after: .appInfo) {
                 CheckForUpdatesView(updater: updaterController.updater)
             }
@@ -73,15 +82,10 @@ struct IconChangerApp: App {
                                     let result = try await IconManager.shared.restoreAllCachedIcons()
                                     let alert = NSAlert()
                                     alert.alertStyle = .informational
-                                    alert.messageText = NSLocalizedString("Restore Complete", comment: "")
-                                    var message = String(format: NSLocalizedString("%lld icons restored.", comment: ""), result.restored)
-                                    if result.skippedNotInstalled > 0 {
-                                        message += "\n" + String(format: NSLocalizedString("%lld skipped (app not installed).", comment: ""), result.skippedNotInstalled)
-                                    }
-                                    if !result.failed.isEmpty {
-                                        message += "\n" + String(format: NSLocalizedString("%lld failed.", comment: ""), result.failed.count)
-                                    }
-                                    alert.informativeText = message
+                                    alert.messageText = result.failed.isEmpty
+                                        ? NSLocalizedString("Restore Complete", comment: "")
+                                        : NSLocalizedString("Icon Restoration Failed", comment: "")
+                                    alert.informativeText = result.details
                                     alert.addButton(withTitle: NSLocalizedString("OK", comment: ""))
                                     alert.runModal()
                                 } catch {

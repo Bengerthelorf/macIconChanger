@@ -19,6 +19,8 @@ bash "$REPO_ROOT/tests/sudo-permission-probe.sh"
 (cd "$REPO_ROOT" && python3 tests/sudoers-repair.py)
 (cd "$REPO_ROOT" && python3 tests/undo-resolution.py)
 (cd "$REPO_ROOT" && python3 tests/folder-icon.py)
+bash "$REPO_ROOT/tests/folder-manager.sh"
+(cd "$REPO_ROOT" && python3 tests/localization.py)
 bash "$REPO_ROOT/tests/no-launchpad-mutation.sh"
 bash "$REPO_ROOT/tests/build-number.sh"
 bash "$REPO_ROOT/tests/signing-selection.sh"

@@ -23,6 +23,33 @@ struct DockLayout: Equatable {
     var allPaths: Set<String> = []         // union for filtering
 }
 
+private struct FocusIconSearch: FocusedValueKey {
+    typealias Value = () -> Void
+}
+
+extension FocusedValues {
+    var focusIconSearch: (() -> Void)? {
+        get { self[FocusIconSearch.self] }
+        set { self[FocusIconSearch.self] = newValue }
+    }
+}
+
+private struct IconSearch: ViewModifier {
+    @Binding var text: String
+    @FocusState private var focused: Bool
+
+    func body(content: Content) -> some View {
+        if #available(macOS 15, *) {
+            content
+                .searchable(text: $text, prompt: Text("Search apps and folders"))
+                .searchFocused($focused)
+                .focusedSceneValue(\.focusIconSearch, { focused = true })
+        } else {
+            content.searchable(text: $text, prompt: Text("Search apps and folders"))
+        }
+    }
+}
+
 struct IconList: View {
     @StateObject private var iconManager = IconManager.shared
     @StateObject private var folderManager = FolderManager.shared
@@ -30,12 +57,15 @@ struct IconList: View {
     @AppStorage("dockPreviewMode") private var dockPreviewMode: String = "dockOnly"
     @AppStorage("dockPreviewWallpaper") private var dockPreviewWallpaper = true
 
-    @State var selectedApp: AppItem? = nil
+    @State private var selectedApp: AppItem?
+    @State private var pendingFolder: AppItem?
 
     @State var searchText: String = ""
     @State private var aliasTarget: URL?
     @State private var appToRestore: AppItem?
-    @State private var restoreError: String?
+    @State private var actionProgress: LocalizedStringKey?
+    @State private var actionAlert: IconActionAlert?
+    @State private var columns: NavigationSplitViewVisibility = .all
     @State private var appFilter: AppFilter = .all
     @State private var dockLayout = DockLayout()
     @State private var customizedPaths: Set<String> = []
@@ -94,114 +124,135 @@ struct IconList: View {
         }
     }
 
-    var body: some View {
+    private func addFolder() {
+        folderManager.addFolderViaPanel { item in
+            guard let item else { return }
+            searchText = ""
+            columns = .all
+            pendingFolder = item
+        }
+    }
+
+    @ViewBuilder
+    private func targetMenu(for app: AppItem, isFolder: Bool) -> some View {
+        Button("Copy the Name") { copy(app.name) }
+        Menu("Path") {
+            Button("Copy") { copy(app.id) }
+            if !isFolder {
+                Button("Copy the Path Name") { copy(app.url.deletingPathExtension().lastPathComponent) }
+            }
+        }
+        Button("Show in Finder") {
+            NSWorkspace.shared.activateFileViewerSelecting([app.url])
+        }
+        Divider()
+        Button("Set the Alias") { aliasTarget = app.url }
+        Button("Restore Default Icon") { appToRestore = app }
+        if isFolder {
+            Divider()
+            Button("Remove Folder", role: .destructive) {
+                if selectedApp?.id == app.id { selectedApp = nil }
+                folderManager.removeFolder(at: app.id)
+            }
+        } else {
+            Button("Escape Squircle Jail") {
+                Task { await escapeIcon(for: app) }
+            }
+        }
+    }
+
+    private func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    private var sidebar: some View {
         let query = AppSidebarQuery(searchText)
         let matches = filteredTargets(matching: query)
         let folderPaths = Set(folderManager.folders.map(\.id))
         let applicationPaths = Set(iconManager.apps.map(\.id))
-        NavigationSplitView(columnVisibility: .constant(.all)) {
-            List(selection: $selectedApp) {
-                if appFilter == .folders {
-                    Button {
-                        folderManager.addFolderViaPanel()
-                    } label: {
-                        Label("Add Folder", systemImage: "plus.circle")
+        return List(selection: $selectedApp) {
+            ForEach(matches, id: \.id) { app in
+                let isFolder = appFilter == .folders
+                    || (folderPaths.contains(app.id) && !applicationPaths.contains(app.id))
+                IconView(app: app, refreshTrigger: iconManager.iconRefreshTrigger,
+                         isCustomized: showCustomIconBadge && customizedPaths.contains(app.id),
+                         isFolder: isFolder)
+                    .tag(app)
+                    .help(app.url.displayPath())
+                    .contextMenu { targetMenu(for: app, isFolder: isFolder) }
+            }
+        }
+        .listStyle(.sidebar)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if appFilter == .folders {
+                HStack {
+                    Button(action: addFolder) {
+                        Label("Add Folder", systemImage: "plus")
                     }
                     .buttonStyle(.borderless)
-                    .padding(.vertical, 4)
+                    Spacer()
                 }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .background(.bar)
+            }
+        }
+        .navigationSplitViewColumnWidth(min: 190, ideal: 225, max: 340)
+        .task(id: pendingFolder) {
+            // An empty List can clear selection while installing its first rows.
+            guard let pendingFolder, matches.contains(pendingFolder) else { return }
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            selectedApp = pendingFolder
+            self.pendingFolder = nil
+        }
+    }
 
-                ForEach(matches, id: \.id) { app in
-                    let isFolder = appFilter == .folders
-                        || (folderPaths.contains(app.id) && !applicationPaths.contains(app.id))
-                    IconView(app: app, refreshTrigger: iconManager.iconRefreshTrigger,
-                             isCustomized: showCustomIconBadge && customizedPaths.contains(app.id),
-                             isFolder: isFolder)
-                        .tag(app)
-                        .contextMenu {
-                            if isFolder {
-                                Button("Copy the Name") {
-                                    NSPasteboard.general.clearContents()
-                                    NSPasteboard.general.setString(app.name, forType: .string)
-                                }
-
-                                Button("Show in Finder") {
-                                    NSWorkspace.shared.activateFileViewerSelecting([app.url])
-                                }
-
-                                Button("Set the Alias") {
-                                    aliasTarget = app.url
-                                }
-
-                                Button("Restore Default Icon") {
-                                    appToRestore = app
-                                }
-
-                                Divider()
-
-                                Button("Remove Folder", role: .destructive) {
-                                    if selectedApp?.id == app.id {
-                                        selectedApp = nil
-                                    }
-                                    folderManager.removeFolder(at: app.id)
-                                }
-                            } else {
-                                Button("Copy the Name") {
-                                    NSPasteboard.general.clearContents()
-                                    NSPasteboard.general.setString(app.name, forType: .string)
-                                }
-
-                                Menu("Path") {
-                                    Button("Copy") {
-                                        NSPasteboard.general.clearContents()
-                                        NSPasteboard.general.setString(app.url.universalPath(), forType: .string)
-                                    }
-
-                                    Button("Copy the Path Name") {
-                                        NSPasteboard.general.clearContents()
-                                        NSPasteboard.general.setString(app.url.deletingPathExtension().lastPathComponent, forType: .string)
-                                    }
-
-                                    Button("Show in the Finder") {
-                                        NSWorkspace.shared.activateFileViewerSelecting([app.url])
-                                    }
-                                }
-
-                                Button("Set the Alias") {
-                                    aliasTarget = app.url
-                                }
-
-                                Button("Restore Default Icon") {
-                                    appToRestore = app
-                                }
-
-                                Button("Escape Squircle Jail") {
-                                    do {
-                                        try iconManager.escapeSquircleJail(for: app)
-                                    } catch {
-                                        restoreError = error.localizedDescription
-                                    }
-                                }
-
-                            }
-                    }
+    @ViewBuilder
+    private var emptyDetail: some View {
+        let folders = appFilter == .folders
+        let query = AppSidebarQuery(searchText)
+        let empty = filteredTargets(matching: query).isEmpty
+        let addingFolder = folders && folderManager.folders.isEmpty
+        let title: LocalizedStringKey = folders
+            ? "Select a folder to customize its icon"
+            : "Select an app to customize its icon"
+        VStack(spacing: 10) {
+            if addingFolder {
+                Image(systemName: "folder.badge.plus").font(.largeTitle)
+                Text("No folders added yet").font(.title3.weight(.medium))
+                Button("Add Folder", action: addFolder)
+            } else if empty {
+                Image(systemName: query.isEmpty ? "line.3.horizontal.decrease.circle" : "magnifyingglass")
+                    .font(.largeTitle)
+                Text(query.isEmpty ? "No items in this filter" : "No Matches")
+                    .font(.title3.weight(.medium))
+                if !query.isEmpty {
+                    Text("Try another name or clear the search.").font(.callout)
+                    Button("Clear Search") { searchText = "" }
+                } else if appFilter != .all {
+                    Button("Show All") { appFilter = .all }
+                } else {
+                    Button("Refresh App List") { iconManager.refresh() }
+                }
+            } else {
+                Image(systemName: folders ? "folder" : "app.dashed").font(.largeTitle)
+                Text(title).font(.title3.weight(.medium))
+                Text("Choose an item in the sidebar to get started.").font(.callout)
+                if columns == .detailOnly {
+                    Button("Show Sidebar") { columns = .all }
                 }
             }
-                    .listStyle(.sidebar)
-                    .overlay {
-                        if matches.isEmpty && !query.isEmpty {
-                            VStack(spacing: 10) {
-                                Image(systemName: "magnifyingglass").font(.title2)
-                                Text("No Matches").font(.headline)
-                                Text("Try another name or clear the search.")
-                                    .font(.caption).multilineTextAlignment(.center)
-                                Button("Clear Search") { searchText = "" }
-                            }
-                            .foregroundStyle(.secondary).padding()
-                        }
-                    }
-                    .frame(minWidth: 200, idealWidth: 250, maxWidth: 360)
-                    .modifier(HideSidebarToggle())
+        }
+        .foregroundStyle(.secondary)
+        .multilineTextAlignment(.center)
+        .padding()
+    }
+
+    var body: some View {
+        NavigationSplitView(columnVisibility: $columns) {
+            sidebar
         } detail: {
             ZStack(alignment: .top) {
                 // Wallpaper layer — ignores safe area, stays fixed when sidebar toggles
@@ -219,7 +270,12 @@ struct IconList: View {
                             refreshTrigger: iconManager.iconRefreshTrigger,
                             appFilter: appFilter,
                             customizedPaths: customizedPaths,
-                            onSelectApp: { app in selectedApp = app }
+                            onSelectApp: { app in
+                                if !filteredTargets(matching: AppSidebarQuery(searchText)).contains(app) {
+                                    searchText = ""
+                                }
+                                selectedApp = app
+                            }
                         )
                         .background(
                             GeometryReader { geo in
@@ -229,35 +285,11 @@ struct IconList: View {
                     }
 
                     if let app = selectedApp {
-                        ChangeView(setPath: app)
+                        ChangeView(setPath: app, requestRestore: { appToRestore = app })
                             .id(app.id)
                     } else {
-                        Spacer()
-                        if appFilter == .folders && folderManager.folders.isEmpty {
-                            VStack(spacing: 12) {
-                                Image(systemName: "folder.badge.plus")
-                                    .font(.system(size: 40))
-                                    .foregroundColor(.secondary)
-                                Text("No folders added yet")
-                                    .font(.title3)
-                                    .foregroundColor(.secondary)
-                                Button("Add Folder") {
-                                    folderManager.addFolderViaPanel()
-                                }
-                            }
-                        } else {
-                            VStack(spacing: 12) {
-                                Image(systemName: appFilter == .folders ? "folder" : "app.dashed")
-                                    .font(.system(size: 36)).foregroundStyle(.secondary)
-                                Text(appFilter == .folders
-                                     ? "Select a folder to customize its icon"
-                                     : "Select an app to customize its icon")
-                                    .font(.title3).foregroundStyle(.secondary)
-                                Text("Choose an item in the sidebar to get started.")
-                                    .font(.callout).foregroundStyle(.secondary)
-                            }
-                        }
-                        Spacer()
+                        emptyDetail
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
             }
@@ -277,209 +309,285 @@ struct IconList: View {
             }
         }
 
-                .sheet(isPresented: Binding(
-                    get: { aliasTarget != nil },
-                    set: { if !$0 { aliasTarget = nil } }
-                )) {
-                    if let aliasTarget {
-                        SetAliasNameView(
-                            raw: AliasName.key(for: aliasTarget),
-                            lastText: AliasName.getName(for: aliasTarget) ?? ""
-                        )
-                    }
-                }
-                .searchable(text: $searchText, prompt: Text("Search apps and folders"))
-                .toolbar {
-                    ToolbarItem(placement: .automatic) {
-                        Menu {
-                            ForEach(availableFilters) { filter in
-                                Button { appFilter = filter } label: {
-                                    if appFilter == filter {
-                                        Label(NSLocalizedString(filter.rawValue, comment: "App filter option"), systemImage: "checkmark")
-                                    } else {
-                                        Text(NSLocalizedString(filter.rawValue, comment: "App filter option"))
-                                    }
-                                }
-                            }
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "line.3.horizontal.decrease.circle")
-                                Text(NSLocalizedString(appFilter.rawValue, comment: "App filter option"))
-                            }
-                            .fixedSize()
-                        }
-                        .help("Filter apps and folders")
-                        .accessibilityLabel("Filter")
-                        .accessibilityValue(Text(NSLocalizedString(appFilter.rawValue, comment: "App filter option")))
-                        .onChange(of: appFilter) { _ in
-                            refreshDockLayoutIfVisible()
-                            if let selectedApp,
-                               !filteredTargets(matching: AppSidebarQuery(searchText)).contains(where: { $0.id == selectedApp.id }) {
-                                self.selectedApp = nil
-                            }
-                        }
-                        .onChange(of: dockPreviewMode) { _ in
-                            if appFilter == .dock && dockPreviewMode == "always" {
-                                appFilter = .all
-                            }
-                        }
-                    }
+        .sheet(isPresented: Binding(
+            get: { aliasTarget != nil },
+            set: { if !$0 { aliasTarget = nil } }
+        )) {
+            if let aliasTarget {
+                SetAliasNameView(
+                    raw: AliasName.key(for: aliasTarget),
+                    lastText: AliasName.getName(for: aliasTarget) ?? ""
+                )
+            }
+        }
+        .alert("Add Folder", isPresented: Binding(
+            get: { folderManager.addError != nil },
+            set: { if !$0 { folderManager.addError = nil } }
+        )) {
+            Button("OK", role: .cancel) { }
+        } message: {
+            Text(folderManager.addError ?? "")
+        }
+        .modifier(IconSearch(text: $searchText))
+        .onChange(of: searchText) { text in
+            // The List is removed from the hierarchy when the sidebar closes.
+            let query = AppSidebarQuery(text)
+            if !query.isEmpty { columns = .all }
+            if let selectedApp, !filteredTargets(matching: query).contains(selectedApp) {
+                self.selectedApp = nil
+            }
+        }
+        .toolbar { appToolbar }
+        .toolbarBackground(.hidden, for: .windowToolbar)
+        .onAppear {
+            iconManager.refresh()
+            refreshDockLayoutIfVisible()
+            recomputeCustomizedPaths()
+            reloadSearchAliases()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .aliasNamesDidChange).receive(on: RunLoop.main)) { _ in
+            reloadSearchAliases()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshDockLayoutIfVisible()
+            recomputeCustomizedPaths()
+        }
+        .onChange(of: dockPreviewMode) { newMode in
+            if newMode == "always" {
+                dockLayout = Self.loadDockLayout()
+            }
+        }
+        .onChange(of: iconManager.iconRefreshTrigger) { _ in
+            recomputeCustomizedPaths()
+        }
+        .onChange(of: allTargets) { targets in
+            recomputeCustomizedPaths()
+            if let selectedApp, !targets.contains(selectedApp) { self.selectedApp = nil }
+        }
+        .modifier(IconActionFeedback(
+            appToRestore: $appToRestore,
+            actionAlert: $actionAlert,
+            actionProgress: actionProgress,
+            showingBatchProgress: iconManager.isRestoring,
+            restore: { app in Task { await restoreDefault(for: app) } }
+        ))
+    }
 
-                    ToolbarItem(placement: .automatic) {
-                        Button {
-                            iconManager.iconRefreshTrigger = UUID()
-                        } label: {
-                            Image(systemName: "arrow.clockwise")
-                        }
-                        .help("Refresh Icon Display")
-                        .keyboardShortcut("r", modifiers: .command)
-                    }
+    private struct IconActionFeedback: ViewModifier {
+        @Binding var appToRestore: AppItem?
+        @Binding var actionAlert: IconActionAlert?
+        let actionProgress: LocalizedStringKey?
+        let showingBatchProgress: Bool
+        let restore: (AppItem) -> Void
 
-                    ToolbarItem(placement: .automatic) {
-                        Menu {
-                            Button {
-                                iconManager.refresh()
-                            } label: {
-                                Label("Refresh App List", systemImage: "arrow.triangle.2.circlepath")
-                            }
-
-                            Button {
-                                iconManager.needsSetupCheck = true
-                            } label: {
-                                Label("Check Setup Status", systemImage: "stethoscope")
-                            }
-
-                            Button {
-                                Task {
-                                    _ = await DockRefreshService.refreshTwice()
-                                }
-                            } label: {
-                                Label("Refresh Dock", systemImage: "dock.rectangle")
-                            }
-
-                            Divider()
-
-                            Button {
-                                Task {
-                                    do {
-                                        let result = try await iconManager.restoreAllCachedIcons()
-                                        let alert = NSAlert()
-                                        alert.alertStyle = .informational
-                                        alert.addButton(withTitle: NSLocalizedString("OK", comment: ""))
-
-                                        var message = String(format: NSLocalizedString("%lld icons restored.", comment: ""), result.restored)
-                                        if result.skippedNotInstalled > 0 {
-                                            message += "\n" + String(format: NSLocalizedString("%lld skipped (app not installed).", comment: ""), result.skippedNotInstalled)
-                                        }
-                                        if !result.failed.isEmpty {
-                                            message += "\n" + String(format: NSLocalizedString("%lld failed.", comment: ""), result.failed.count)
-                                        }
-
-                                        alert.messageText = NSLocalizedString("Restore Complete", comment: "")
-                                        alert.informativeText = message
-                                        alert.runModal()
-                                    } catch {
-                                        let alert = NSAlert()
-                                        alert.messageText = NSLocalizedString("Error Restoring Icons", comment: "")
-                                        alert.informativeText = error.localizedDescription
-                                        alert.alertStyle = .critical
-                                        alert.addButton(withTitle: NSLocalizedString("OK", comment: ""))
-                                        alert.runModal()
-                                    }
-                                }
-                            } label: {
-                                Label("Restore Cached Icons", systemImage: "arrow.clockwise")
-                            }
-
-                            Divider()
-
-                            Button {
-                                Task {
-                                    do {
-                                        let result = try await iconManager.escapeSquircleJailAll()
-                                        let alert = NSAlert()
-                                        alert.alertStyle = .informational
-                                        alert.addButton(withTitle: NSLocalizedString("OK", comment: "Alert button"))
-                                        if result.processed == 0 && result.failed.isEmpty {
-                                            alert.messageText = NSLocalizedString("No Apps to Process", comment: "Alert title")
-                                            alert.informativeText = NSLocalizedString("All apps already have custom icons or could not be processed.", comment: "Alert body")
-                                        } else {
-                                            alert.messageText = NSLocalizedString("Squircle Jail Escape Complete", comment: "Alert title")
-                                            let msg = String(format: NSLocalizedString("%d apps escaped, %d skipped, %d failed.", comment: "Escape jail result"), result.processed, result.skipped, result.failed.count)
-                                            alert.informativeText = msg
-                                        }
-                                        alert.runModal()
-                                    } catch {
-                                        let alert = NSAlert()
-                                        alert.messageText = NSLocalizedString("Escape Failed", comment: "Alert title")
-                                        alert.informativeText = error.localizedDescription
-                                        alert.alertStyle = .critical
-                                        alert.addButton(withTitle: NSLocalizedString("OK", comment: "Alert button"))
-                                        alert.runModal()
-                                    }
-                                }
-                            } label: {
-                                Label("Escape Squircle Jail (All Apps)", systemImage: "square.dashed")
-                            }
-                        } label: {
-                            Image(systemName: "ellipsis.circle")
-                        }
-                    }
-                }
-                .toolbarBackground(.hidden, for: .windowToolbar)
-                .onAppear {
-                    iconManager.refresh()
-                    refreshDockLayoutIfVisible()
-                    recomputeCustomizedPaths()
-                    reloadSearchAliases()
-                }
-                .onReceive(NotificationCenter.default.publisher(for: .aliasNamesDidChange).receive(on: RunLoop.main)) { _ in
-                    reloadSearchAliases()
-                }
-                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-                    refreshDockLayoutIfVisible()
-                    recomputeCustomizedPaths()
-                }
-                .onChange(of: dockPreviewMode) { newMode in
-                    if newMode == "always" {
-                        dockLayout = Self.loadDockLayout()
-                    }
-                }
-                .onChange(of: iconManager.iconRefreshTrigger) { _ in
-                    AppIconCache.shared.removeAll()
-                    recomputeCustomizedPaths()
-                }
-                .onChange(of: iconManager.apps) { _ in
-                    recomputeCustomizedPaths()
-                }
-                .onChange(of: folderManager.folders) { _ in
-                    recomputeCustomizedPaths()
-                }
+        func body(content: Content) -> some View {
+            content
                 .confirmationDialog("Restore Default Icon", isPresented: Binding(
                     get: { appToRestore != nil },
                     set: { if !$0 { appToRestore = nil } }
-                )) {
+                ), presenting: appToRestore) { app in
                     Button("Restore", role: .destructive) {
-                        if let app = appToRestore {
-                            do {
-                                try iconManager.removeIcon(from: app)
-                            } catch {
-                                restoreError = error.localizedDescription
-                            }
-                        }
+                        restore(app)
                     }
                     Button("Cancel", role: .cancel) { }
-                } message: {
-                    Text("This will remove the custom icon and restore the original icon for \(appToRestore?.name ?? "").")
+                } message: { app in
+                    Text("This will remove the custom icon and restore the original icon for \(app.name).")
                 }
-                .alert("Restore Failed", isPresented: Binding(
-                    get: { restoreError != nil },
-                    set: { if !$0 { restoreError = nil } }
-                )) {
+                .disabled(actionProgress != nil)
+                .overlay {
+                    if let actionProgress, !showingBatchProgress {
+                        ProgressView(actionProgress)
+                            .padding(20)
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                    }
+                }
+                .alert(
+                    Text(actionAlert?.title ?? LocalizedStringKey("Restore Failed")),
+                    isPresented: Binding(
+                        get: { actionAlert != nil },
+                        set: { if !$0 { actionAlert = nil } }
+                    ),
+                    presenting: actionAlert
+                ) { _ in
                     Button("OK", role: .cancel) { }
-                } message: {
-                    Text(ChangeView.friendlyErrorMessage(restoreError ?? ""))
+                } message: { alert in
+                    Text(alert.message)
                 }
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var appToolbar: some ToolbarContent {
+        ToolbarItem(placement: .automatic) {
+            Menu {
+                Picker("Filter", selection: $appFilter) {
+                    ForEach(availableFilters) { filter in
+                        Text(NSLocalizedString(filter.rawValue, comment: "App filter option")).tag(filter)
+                    }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "line.3.horizontal.decrease.circle")
+                    Text(NSLocalizedString(appFilter.rawValue, comment: "App filter option"))
+                }
+                .fixedSize()
+            }
+            .help("Filter apps and folders")
+            .accessibilityLabel("Filter")
+            .accessibilityValue(Text(NSLocalizedString(appFilter.rawValue, comment: "App filter option")))
+            .onChange(of: appFilter) { _ in
+                columns = .all
+                refreshDockLayoutIfVisible()
+                if let selectedApp,
+                   !filteredTargets(matching: AppSidebarQuery(searchText)).contains(where: { $0.id == selectedApp.id }) {
+                    self.selectedApp = nil
+                }
+            }
+            .onChange(of: dockPreviewMode) { _ in
+                if appFilter == .dock && dockPreviewMode == "always" {
+                    appFilter = .all
+                }
+            }
+        }
+
+        ToolbarItem(placement: .automatic) {
+            Button {
+                AppIconCache.shared.removeAll()
+                iconManager.iconRefreshTrigger = UUID()
+            } label: {
+                Image(systemName: "arrow.clockwise")
+            }
+            .accessibilityLabel("Refresh Icon Display")
+            .help("Refresh Icon Display")
+            .keyboardShortcut("r", modifiers: .command)
+        }
+
+        ToolbarItem(placement: .automatic) {
+            Menu {
+                Button {
+                    iconManager.refresh()
+                } label: {
+                    Label("Refresh App List", systemImage: "arrow.triangle.2.circlepath")
+                }
+
+                Button {
+                    iconManager.needsSetupCheck = true
+                } label: {
+                    Label("Check Setup Status", systemImage: "stethoscope")
+                }
+
+                Button {
+                    Task {
+                        _ = await DockRefreshService.refreshTwice()
+                    }
+                } label: {
+                    Label("Refresh Dock", systemImage: "dock.rectangle")
+                }
+
+                Divider()
+
+                Button {
+                    Task { await restoreCachedIcons() }
+                } label: {
+                    Label("Restore Cached Icons", systemImage: "arrow.clockwise")
+                }
+
+                Divider()
+
+                Button {
+                    Task { await escapeAllIcons() }
+                } label: {
+                    Label("Escape Squircle Jail (All Apps)", systemImage: "square.dashed")
+                }
+            } label: {
+                Label("Actions", systemImage: "ellipsis.circle")
+            }
+            .help("Actions")
+            .accessibilityLabel("Actions")
+        }
+    }
+
+    @MainActor
+    private func restoreCachedIcons() async {
+        await performIconAction(progress: "Restoring icons...", failure: "Error Restoring Icons") {
+            let result = try await iconManager.restoreAllCachedIcons()
+            return IconActionAlert(
+                title: result.failed.isEmpty ? "Restore Complete" : "Icon Restoration Failed",
+                message: result.details
+            )
+        }
+    }
+
+    @MainActor
+    private func escapeAllIcons() async {
+        await performIconAction(progress: "Escape Squircle Jail (All Apps)", failure: "Escape Failed") {
+            let result = try await iconManager.escapeSquircleJailAll()
+            if result.processed == 0 && result.failed.isEmpty {
+                return IconActionAlert(
+                    title: "No Apps to Process",
+                    message: NSLocalizedString("All apps already have custom icons or could not be processed.", comment: "")
+                )
+            }
+            let counts = String(
+                format: NSLocalizedString("%d apps escaped, %d skipped, %d failed.", comment: ""),
+                result.processed, result.skipped, result.failed.count
+            )
+            let errors = result.failed.prefix(5).map { "\($0.0): \($0.1.localizedDescription)" }
+            return IconActionAlert(
+                title: result.failed.isEmpty ? "Squircle Jail Escape Complete" : "Escape Failed",
+                message: errors.isEmpty ? counts : counts + "\n\n" + errors.joined(separator: "\n")
+            )
+        }
+    }
+
+    @MainActor
+    private func restoreDefault(for app: AppItem) async {
+        await performIconAction(progress: "Restoring \(app.name)", failure: "Restore Failed") {
+            try await Task.detached(priority: .userInitiated) {
+                try IconManager.shared.removeIcon(from: app)
+            }.value
+            return IconActionAlert(title: "Restore Complete", message: app.name)
+        }
+    }
+
+    @MainActor
+    private func escapeIcon(for app: AppItem) async {
+        await performIconAction(progress: "Applying icon…", failure: "Escape Failed") {
+            try await Task.detached(priority: .userInitiated) {
+                try IconManager.shared.escapeSquircleJail(for: app)
+            }.value
+            return IconActionAlert(title: "Squircle Jail Escape Complete", message: app.name)
+        }
+    }
+
+    private struct IconActionAlert {
+        let title: LocalizedStringKey
+        let message: String
+    }
+
+    @MainActor
+    private func performIconAction(
+        progress: LocalizedStringKey,
+        failure: LocalizedStringKey,
+        operation: () async throws -> IconActionAlert
+    ) async {
+        guard actionProgress == nil else { return }
+        guard !iconManager.isRestoring else {
+            actionAlert = IconActionAlert(
+                title: "Restoring icons...",
+                message: NSLocalizedString("Please wait for the current operation to finish.", comment: "")
+            )
+            return
+        }
+        actionProgress = progress
+        defer { actionProgress = nil }
+        do {
+            actionAlert = try await operation()
+        } catch {
+            actionAlert = IconActionAlert(title: failure, message: error.localizedDescription)
+        }
     }
 
     /// Reads the full Dock layout: pinned apps (ordered) + running apps.
@@ -564,48 +672,19 @@ struct IconView: View {
             }
 
             Text(app.name)
+                .lineLimit(1)
+                .truncationMode(.middle)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .task(id: app.url) {
-            await loadIcon()
+        .task(id: refreshTrigger) {
+            let loaded = await AppIconCache.shared.displayIcon(for: app.url, isFolder: isFolder)
+            guard !Task.isCancelled else { return }
+            icon = loaded
         }
-        .onAppear {
-            if icon == nil, let cached = AppIconCache.shared.cachedIcon(for: app.url) {
-                icon = cached
-            }
-        }
-        .onChange(of: refreshTrigger) { _ in
-            Task { await loadIcon() }
-        }
-    }
-
-    private func loadIcon() async {
-        if let cached = AppIconCache.shared.cachedIcon(for: app.url) {
-            icon = cached
-            return
-        }
-        let url = app.url
-        let loaded = await Task.detached(priority: .userInitiated) {
-            if isFolder {
-                return NSWorkspace.shared.icon(forFile: url.path)
-            }
-            return AppIconCache.shared.icon(for: url)
-        }.value
-        icon = loaded
     }
 }
 
 // MARK: - Dock Glass Effect
-
-struct HideSidebarToggle: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(macOS 14.0, *) {
-            content.toolbar(removing: .sidebarToggle)
-        } else {
-            content
-        }
-    }
-}
 
 /// Applies Liquid Glass on macOS 26+, falls back to ultraThinMaterial on older versions.
 struct DockGlassModifier: ViewModifier {
@@ -818,6 +897,7 @@ struct DockPreviewBar: View {
                                 DockPreviewIcon(
                                     app: app,
                                     refreshTrigger: refreshTrigger,
+                                    hasCustom: customizedPaths.contains(app.id),
                                     isRunning: dockLayout.runningPaths.contains(app.comparisonPath)
                                 )
                             }
@@ -841,6 +921,7 @@ struct DockPreviewBar: View {
                                 DockPreviewIcon(
                                     app: app,
                                     refreshTrigger: refreshTrigger,
+                                    hasCustom: customizedPaths.contains(app.id),
                                     isRunning: true
                                 )
                             }
@@ -865,9 +946,9 @@ struct DockPreviewBar: View {
 struct DockPreviewIcon: View {
     let app: AppItem
     let refreshTrigger: UUID
+    let hasCustom: Bool
     var isRunning: Bool = false
     @State private var icon: NSImage?
-    @State private var hasCustom: Bool = false
 
     var body: some View {
         VStack(spacing: 2) {
@@ -905,25 +986,11 @@ struct DockPreviewIcon: View {
                 .frame(width: 4, height: 4)
         }
         .contentShape(Rectangle())
-        .task(id: app.url) { await loadIcon() }
-        .onChange(of: refreshTrigger) { _ in Task { await loadIcon() } }
-    }
-
-    private func loadIcon() async {
-        let url = app.url
-        let appId = app.id
-        if let cached = AppIconCache.shared.cachedIcon(for: url) {
-            icon = cached
-            hasCustom = IconCacheManager.shared.getIconCache(for: appId) != nil
-            return
+        .task(id: refreshTrigger) {
+            let loaded = await AppIconCache.shared.displayIcon(for: app.url)
+            guard !Task.isCancelled else { return }
+            icon = loaded
         }
-        let (loaded, isCached) = await Task.detached(priority: .userInitiated) {
-            let img = AppIconCache.shared.icon(for: url)
-            let cached = IconCacheManager.shared.getIconCache(for: appId) != nil
-            return (img, cached)
-        }.value
-        icon = loaded
-        hasCustom = isCached
     }
 }
 

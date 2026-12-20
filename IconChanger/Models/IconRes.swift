@@ -25,8 +25,6 @@ class IconRes: Identifiable, Hashable {
     let lowResPngUrl: URL
     let downloads: Int
     
-    var isValidIcon: Bool = true
-
     var id: String {
         return lowResPngUrl.absoluteString
     }

@@ -8,27 +8,21 @@ import UniformTypeIdentifiers
 import LaunchPadManagerDBHelper
 
 struct ChangeView: View {
-    let imageSize: CGFloat = 96
-    let minGridSpacing: CGFloat = 8
+    @AppStorage(IconGridLayout.sizeKey) private var iconGridSize = IconGridLayout.defaultSize
 
-    @State var icons: [IconRes] = []
     @State var inIcons: [URL] = []
-    @State var showProgress = false
+    @State private var currentIcon: NSImage?
     @State var isLoadingIcons = false
     @State var totalIconsCount: Int = 0
-    @State var successIconsCount: Int = 0
     @State var validIcons: [IconRes] = []
     let setPath: AppItem
-
-    @Environment(\.presentationMode) var presentationMode
+    let requestRestore: () -> Void
 
     @StateObject private var iconManager = IconManager.shared
 
     @State var isExpanded: Bool = false
 
-    @State var importedImageURL: URL? = nil
-    @State private var importedPreview: NSImage?
-    @State private var showImportedPreview = false
+    @State private var importedPreview: LocalIconImport?
     @State private var showClearHistoryConfirm = false
 
     @State var setAlias: String? = nil
@@ -36,11 +30,8 @@ struct ChangeView: View {
     @State var selectedStyle: IconStyle = .all
     @State private var loadIconsTask: Task<Void, Never>? = nil
     @State private var currentLoadToken = UUID()
-    @State private var showRestoreConfirm = false
-    @State private var restoreError: String?
     @State private var setIconError: String?
     @State private var isDragOver = false
-    @State private var hasDuplicateName = false
     @State private var fetchError: String? = nil
     @State private var appFavorites: [FavoriteIcon] = []
     @State private var appHistory: [IconHistoryEntry] = []
@@ -57,43 +48,15 @@ struct ChangeView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let computedColumns = Int((max(0, geometry.size.width - 32) + minGridSpacing) / (imageSize + minGridSpacing))
-            let numberOfColumns = max(1, computedColumns)
-            let columns = Array(repeating: GridItem(.fixed(imageSize), spacing: minGridSpacing), count: numberOfColumns)
+            let imageSize = IconGridLayout.size(for: iconGridSize)
+            let numberOfColumns = IconGridLayout.columnCount(width: geometry.size.width, iconSize: imageSize)
+            let columns = Array(repeating: GridItem(.fixed(imageSize), spacing: IconGridLayout.spacing), count: numberOfColumns)
 
             ScrollView() {
                 VStack {
-                    // MARK: - Header
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(setPath.name)
-                            .font(.title)
-                        if hasDuplicateName {
-                            Text("(\(setPath.displayPath))")
-                                .font(.title3)
-                                .foregroundColor(.secondary)
-                        }
-                        Spacer()
-                        Button {
-                            showRestoreConfirm = true
-                        } label: {
-                            Label("Restore Default", systemImage: "arrow.uturn.backward")
-                        }
-                        .keyboardShortcut(.delete, modifiers: .command)
-                        .help("Restore the original app icon")
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                    DisclosureGroup("Light and Dark Icons") {
-                        HStack(spacing: 20) {
-                            Label(appearanceConfiguration?.lightIconFileName == nil ? "Light: Not Set" : "Light: Configured", systemImage: "sun.max")
-                            Label(appearanceConfiguration?.darkIconFileName == nil ? "Dark: Not Set" : "Dark: Configured", systemImage: "moon")
-                        }
-                        .font(.caption).foregroundStyle(.secondary).padding(.vertical, 6)
-                        Text("Right-click an icon and choose Set as Light or Dark Icon to configure automatic appearance switching.")
-                            .font(.caption).foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .padding(.bottom, 8)
+                    targetHeader
+                    appearanceDetails
+                    Divider().padding(.vertical, 6)
 
                     // MARK: - Favorites
                     if !appFavorites.isEmpty {
@@ -117,20 +80,10 @@ struct ChangeView: View {
                     }
 
                     // MARK: - Local
-                    HStack {
-                        Text("Local")
-                                .font(.headline)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        Button("Choose Image…") {
-                            chooseLocalIcon()
-                        }
-                        .keyboardShortcut("o", modifiers: .command)
-                    }
-
-                    if inIcons.isEmpty && !hasLoadedLocalIcons {
-                        ProgressView()
-                                .progressViewStyle(AppStoreProgressViewStyle())
+                    if !hasLoadedLocalIcons {
+                        ProgressView("Loading").controlSize(.small)
                     } else if !inIcons.isEmpty {
+                        sectionTitle("Local", icon: "folder", expanded: $isExpanded, canExpand: inIcons.count > numberOfColumns)
                         LazyVGrid(columns: columns, alignment: .leading) {
                             ForEach(inIcons.prefix(isExpanded ? inIcons.count : numberOfColumns), id: \.self) { icon in
                                 LocalImageView(url: icon, setPath: setPath) { image in
@@ -139,24 +92,14 @@ struct ChangeView: View {
                                 .frame(width: imageSize, height: imageSize)
                             }
                         }
-                        if !isExpanded && inIcons.count > numberOfColumns {
-                            Button(action: {
-                                isExpanded = true
-                            }) {
-                                Text("Show More")
-                                        .frame(maxWidth: .infinity)
-                                        .padding()
-                            }
-                        }
+                        Divider().padding(.vertical, 10)
                     }
-
-                    Divider().padding(.top, 10)
-                            .padding(.bottom, 10)
 
                     // MARK: - macOSicons.com
                     HStack {
-                        Text("macOSicons.com")
+                        Label("macOSicons.com", systemImage: "globe")
                             .font(.headline)
+                            .lineLimit(1)
                             .frame(maxWidth: .infinity, alignment: .leading)
 
                         Picker("Style", selection: $selectedStyle) {
@@ -170,31 +113,30 @@ struct ChangeView: View {
                             handleIconFetchEvent(.styleChanged)
                         }
 
-                        if !isLoadingIcons && successIconsCount > 0 {
-                            HStack(spacing: 4) {
-                                Text(String(format: NSLocalizedString("%d of %d icons", comment: "Loaded icon count"), successIconsCount, totalIconsCount))
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
+                        if fetchError == nil {
+                            Button {
+                                handleIconFetchEvent(
+                                    hasRequestedIcons ? .userRequestedRefresh : .userRequestedLoad
+                                )
+                            } label: {
+                                Label(
+                                    hasRequestedIcons ? NSLocalizedString("Refresh", comment: "Remote icons") : NSLocalizedString("Load Icons", comment: "Remote icons"),
+                                    systemImage: hasRequestedIcons ? "arrow.clockwise" : "icloud.and.arrow.down"
+                                )
                             }
+                            .disabled(isLoadingIcons)
                         }
-
-                        Button {
-                            handleIconFetchEvent(
-                                hasRequestedIcons ? .userRequestedRefresh : .userRequestedLoad
-                            )
-                        } label: {
-                            Label(
-                                hasRequestedIcons ? NSLocalizedString("Refresh", comment: "Remote icons") : NSLocalizedString("Load Icons", comment: "Remote icons"),
-                                systemImage: hasRequestedIcons ? "arrow.clockwise" : "icloud.and.arrow.down"
-                            )
-                        }
-                        .disabled(isLoadingIcons)
                     }
 
-                    HStack {
+                    HStack(spacing: 12) {
                         Toggle("Auto-load", isOn: $automaticallyLoadIcons)
                             .toggleStyle(.checkbox)
+                            .fixedSize()
                         Spacer()
+                        if !isLoadingIcons && !validIcons.isEmpty {
+                            Text(String(format: NSLocalizedString("%d of %d icons", comment: "Loaded icon count"), validIcons.count, totalIconsCount))
+                                .foregroundStyle(.secondary)
+                        }
                         Text("Online searches use your API allowance.")
                             .foregroundStyle(.secondary)
                     }
@@ -202,12 +144,7 @@ struct ChangeView: View {
                     .padding(.vertical, 4)
 
                     if isLoadingIcons {
-                        VStack {
-                            Spacer()
-                            ProgressView()
-                                .progressViewStyle(AppStoreProgressViewStyle())
-                            Spacer()
-                        }
+                        ProgressView("Loading").controlSize(.small).padding(.vertical)
                     } else if let error = fetchError {
                         VStack(spacing: 8) {
                             Spacer()
@@ -225,41 +162,27 @@ struct ChangeView: View {
                             .padding(.top, 4)
                             Spacer()
                         }
-                    } else if validIcons.isEmpty {
-                        VStack {
-                            Spacer()
-                            Text(hasRequestedIcons ? "No Icons Found" : "Load icons when you need them")
+                    } else if hasRequestedIcons && validIcons.isEmpty {
+                        VStack(spacing: 8) {
+                            Text("No Icons Found")
                                 .font(.title3)
-                                .foregroundColor(.secondary)
-                                .padding()
-                            Text(
-                                hasRequestedIcons
-                                    ? "You can modify the alias name for better results"
-                                    : "macOSicons.com requests use your monthly API allowance."
-                            )
+                            Text("You can modify the alias name for better results")
                                 .font(.subheadline)
                                 .foregroundColor(.secondary)
-                            Button(hasRequestedIcons ? "Set Alias Name" : "Load Icons") {
-                                if hasRequestedIcons {
-                        setAlias = AliasName.key(for: setPath.url)
-                                } else {
-                                    handleIconFetchEvent(.userRequestedLoad)
-                                }
+                            Button("Set Alias Name") {
+                                setAlias = AliasName.key(for: setPath.url)
                             }
-                            .padding(.top, 8)
-                            Spacer()
                         }
-                    } else {
-                        ZStack {
-                            LazyVGrid(columns: columns, alignment: .leading) {
-                                ForEach(validIcons) { icon in
-                                    ImageView(icon: icon, setPath: setPath, onStatusUpdate: { isValid in
-                                        updateIconStatus(icon: icon, isValid: isValid)
-                                    }, onFavorite: { image in
-                                        addToFavorites(image: image, source: "macOSicons.com")
-                                    })
-                                    .frame(width: imageSize, height: imageSize)
-                                }
+                        .padding(.vertical)
+                    } else if !validIcons.isEmpty {
+                        LazyVGrid(columns: columns, alignment: .leading) {
+                            ForEach(validIcons) { icon in
+                                ImageView(icon: icon, setPath: setPath, onStatusUpdate: { isValid in
+                                    if !isValid { validIcons.removeAll { $0.id == icon.id } }
+                                }, onFavorite: { image in
+                                    addToFavorites(image: image, source: "macOSicons.com")
+                                })
+                                .frame(width: imageSize, height: imageSize)
                             }
                         }
                     }
@@ -269,9 +192,7 @@ struct ChangeView: View {
                         Divider().padding(.vertical, 10)
 
                         HStack {
-                            Label("History", systemImage: "clock")
-                                .font(.headline)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                            sectionTitle("History", icon: "clock", expanded: $isHistoryExpanded, canExpand: appHistory.count > numberOfColumns)
                             Button(role: .destructive) {
                                 showClearHistoryConfirm = true
                             } label: {
@@ -293,155 +214,169 @@ struct ChangeView: View {
                             }
                         }
 
-                        if !isHistoryExpanded && appHistory.count > numberOfColumns {
-                            Button(action: {
-                                isHistoryExpanded = true
-                            }) {
-                                Text("Show More")
-                                    .frame(maxWidth: .infinity)
-                                    .padding()
-                            }
-                        }
                     }
                 }
-                        .padding()
+                .padding(IconGridLayout.inset)
             }
         }
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12)
-                        .strokeBorder(Color.accentColor, lineWidth: 3)
-                        .background(Color.accentColor.opacity(0.1).cornerRadius(12))
-                        .opacity(isDragOver ? 1 : 0)
-                        .animation(.easeInOut(duration: 0.15), value: isDragOver)
-                )
-                .onDrop(of: [.image, .fileURL], isTargeted: $isDragOver) { providers in
-                    handleDrop(providers: providers)
-                }
-                .onChange(of: importedImageURL) { url in
-                    guard let url = url else { return }
-                    let isTempDrop = url.lastPathComponent.hasPrefix("dropped_icon_")
-                    importedImageURL = nil
-                    guard let nsimage = NSImage(contentsOf: url) else {
-                        if isTempDrop { try? FileManager.default.removeItem(at: url) }
-                        setIconError = NSLocalizedString("The selected file is not a valid image.", comment: "Local icon load error")
-                        return
-                    }
-                    importedPreview = nsimage
-                    if isTempDrop { try? FileManager.default.removeItem(at: url) }
-                    showImportedPreview = true
-                }
-                .padding(10)
-                .sheet(isPresented: $showImportedPreview) {
-                    if let image = importedPreview {
-                        IconApplicationPreview(image: image, app: setPath)
-                    }
-                }
-                .confirmationDialog("Clear icon history?", isPresented: $showClearHistoryConfirm) {
-                    Button("Clear History", role: .destructive) {
-                        IconHistoryManager.shared.clearHistory(for: setPath.id)
-                        refreshHistory()
-                    }
-                } message: {
-                    Text("This removes saved history for this app. Its current icon will not change.")
-                }
-                .onAppear {
-                    remoteAlias = AliasName.getName(for: setPath.url)
-                    inIcons = iconManager.getIconInPath(setPath.url)
-                    hasLoadedLocalIcons = true
-                    hasDuplicateName = iconManager.apps.contains { $0.name == setPath.name && $0.id != setPath.id }
-                    refreshFavorites()
-                    refreshHistory()
-                    appearanceConfiguration = AppearanceIconStore.shared.configuration(for: setPath.id)
-                    handleIconFetchEvent(.viewAppeared)
-                }
-                .sheet(isPresented: Binding(
-                    get: { setAlias != nil },
-                    set: { if !$0 { setAlias = nil } }
-                )) {
-                    if let alias = setAlias {
-                        SetAliasNameView(raw: alias, lastText: AliasName.getName(for: setPath.url) ?? "")
-                    }
-                }
-                .onReceive(NotificationCenter.default.publisher(for: .aliasNamesDidChange)) { _ in
-                    let alias = AliasName.getName(for: setPath.url)
-                    guard alias != remoteAlias else { return }
-                    remoteAlias = alias
-                    resetRemoteIcons()
-                    handleIconFetchEvent(.viewAppeared)
-                }
-                .onChange(of: extendedSearch) { _ in
-                    resetRemoteIcons()
-                    handleIconFetchEvent(.viewAppeared)
-                }
-                .onReceive(NotificationCenter.default.publisher(for: .appearanceIconStoreDidChange)) { _ in
-                    appearanceConfiguration = AppearanceIconStore.shared.configuration(for: setPath.id)
-                }
-                .onDisappear {
-                    cancelIncompleteIconLoad()
-                }
-                .onChange(of: iconManager.iconRefreshTrigger) { _ in
-                    inIcons = iconManager.getIconInPath(setPath.url)
-                    handleIconFetchEvent(.localIconChanged)
-                    refreshFavorites()
-                    refreshHistory()
-                }
-                .onChange(of: iconManager.apps) { _ in
-                    hasDuplicateName = iconManager.apps.contains { $0.name == setPath.name && $0.id != setPath.id }
-                }
-                .onChange(of: automaticallyLoadIcons) { enabled in
-                    if enabled {
-                        handleIconFetchEvent(.viewAppeared)
-                    } else {
-                        cancelPendingAutomaticLoad()
-                    }
-                }
-                .confirmationDialog("Restore Default Icon", isPresented: $showRestoreConfirm) {
-                    Button("Restore", role: .destructive) {
-                        do {
-                            try iconManager.removeIcon(from: setPath)
-                        } catch {
-                            restoreError = error.localizedDescription
-                        }
-                    }
-                    Button("Cancel", role: .cancel) { }
-                } message: {
-                    Text("This will remove the custom icon and restore the original icon for \(setPath.name).")
-                }
-                .alert("Restore Failed", isPresented: Binding(
-                    get: { restoreError != nil },
-                    set: { if !$0 { restoreError = nil } }
-                )) {
-                    Button("OK", role: .cancel) { }
-                } message: {
-                    Text(Self.friendlyErrorMessage(restoreError ?? "", appPath: setPath.id))
-                }
-                .alert("Failed to Set Icon", isPresented: Binding(
-                    get: { setIconError != nil },
-                    set: { if !$0 { setIconError = nil } }
-                )) {
-                    Button("OK", role: .cancel) { }
-                } message: {
-                    Text(Self.friendlyErrorMessage(setIconError ?? "", appPath: setPath.id))
-                }
-                .overlay {
-                    if showProgress {
-                        ZStack {
-                            Color.black.opacity(0.25)
-                            VStack(spacing: 12) {
-                                ProgressView()
-                                    .progressViewStyle(AppStoreProgressViewStyle())
-                                Text("Applying icon…")
-                                    .font(.title3)
-                                    .fontWeight(.semibold)
-                            }
-                            .padding(28)
-                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-                        }
-                        .ignoresSafeArea()
-                    }
-                }
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(Color.accentColor, lineWidth: 3)
+                .background(Color.accentColor.opacity(0.1).cornerRadius(12))
+                .opacity(isDragOver ? 1 : 0)
+                .animation(.easeInOut(duration: 0.15), value: isDragOver)
+        )
+        .onDrop(of: [.image, .fileURL], isTargeted: $isDragOver) { providers in
+            handleDrop(providers: providers)
+        }
+        .padding(10)
+        .sheet(item: $importedPreview) { preview in
+            IconApplicationPreview(image: preview.image, app: setPath)
+        }
+        .confirmationDialog("Clear icon history?", isPresented: $showClearHistoryConfirm) {
+            Button("Clear History", role: .destructive) {
+                IconHistoryManager.shared.clearHistory(for: setPath.id)
+                refreshHistory()
+            }
+        } message: {
+            Text("This removes saved history for this app. Its current icon will not change.")
+        }
+        .onAppear {
+            remoteAlias = AliasName.getName(for: setPath.url)
+            inIcons = iconManager.getIconInPath(setPath.url)
+            hasLoadedLocalIcons = true
+            refreshFavorites()
+            refreshHistory()
+            appearanceConfiguration = AppearanceIconStore.shared.configuration(for: setPath.id)
+            handleIconFetchEvent(.viewAppeared)
+        }
+        .sheet(isPresented: Binding(
+            get: { setAlias != nil },
+            set: { if !$0 { setAlias = nil } }
+        )) {
+            if let alias = setAlias {
+                SetAliasNameView(raw: alias, lastText: AliasName.getName(for: setPath.url) ?? "")
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .aliasNamesDidChange)) { _ in
+            let alias = AliasName.getName(for: setPath.url)
+            guard alias != remoteAlias else { return }
+            remoteAlias = alias
+            resetRemoteIcons()
+            handleIconFetchEvent(.viewAppeared)
+        }
+        .onChange(of: extendedSearch) { _ in
+            resetRemoteIcons()
+            handleIconFetchEvent(.viewAppeared)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .appearanceIconStoreDidChange)) { _ in
+            appearanceConfiguration = AppearanceIconStore.shared.configuration(for: setPath.id)
+        }
+        .onDisappear {
+            cancelIncompleteIconLoad()
+        }
+        .onChange(of: iconManager.iconRefreshTrigger) { _ in
+            inIcons = iconManager.getIconInPath(setPath.url)
+            handleIconFetchEvent(.localIconChanged)
+            refreshFavorites()
+            refreshHistory()
+        }
+        .onChange(of: automaticallyLoadIcons) { enabled in
+            if enabled {
+                handleIconFetchEvent(.viewAppeared)
+            } else {
+                cancelPendingAutomaticLoad()
+            }
+        }
+        .alert("Failed to Set Icon", isPresented: Binding(
+            get: { setIconError != nil },
+            set: { if !$0 { setIconError = nil } }
+        )) {
+            Button("OK", role: .cancel) { }
+        } message: {
+            Text(setIconError ?? "")
+        }
     }
-    
+
+    private var targetHeader: some View {
+        HStack(spacing: 12) {
+            Group {
+                if let currentIcon {
+                    Image(nsImage: currentIcon).resizable().scaledToFit()
+                } else {
+                    Color.clear
+                }
+            }
+            .frame(width: 52, height: 52)
+            .accessibilityHidden(true)
+            .task(id: iconManager.iconRefreshTrigger) {
+                let icon = await AppIconCache.shared.displayIcon(
+                    for: setPath.url, isFolder: setPath.url.pathExtension.lowercased() != "app"
+                )
+                if !Task.isCancelled { currentIcon = icon }
+            }
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(setPath.name).font(.title2.weight(.semibold))
+                    .lineLimit(1).truncationMode(.middle)
+                Text(verbatim: setPath.displayPath).font(.callout)
+                    .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            }
+            .help(setPath.url.displayPath())
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            ViewThatFits(in: .horizontal) {
+                headerActions.fixedSize()
+                headerActions.labelStyle(.iconOnly).fixedSize()
+            }
+        }
+    }
+
+    private var headerActions: some View {
+        HStack {
+            Button(action: requestRestore) {
+                Label("Restore Default", systemImage: "arrow.uturn.backward")
+            }
+            .keyboardShortcut(.delete, modifiers: .command)
+            .help("Restore Default Icon")
+
+            Button(action: chooseLocalIcon) {
+                Label("Choose Image…", systemImage: "photo")
+            }
+            .keyboardShortcut("o", modifiers: .command)
+            .help("Choose Image…")
+        }
+    }
+
+    private var appearanceDetails: some View {
+        DisclosureGroup("Light and Dark Icons") {
+            HStack(spacing: 20) {
+                Label(appearanceConfiguration?.lightIconFileName == nil ? "Light: Not Set" : "Light: Configured", systemImage: "sun.max")
+                Label(appearanceConfiguration?.darkIconFileName == nil ? "Dark: Not Set" : "Dark: Configured", systemImage: "moon")
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 4)
+            Text("Right-click an icon and choose Set as Light or Dark Icon to configure automatic appearance switching.")
+                .font(.caption).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .font(.callout)
+        .padding(.top, 4)
+    }
+
+    private func sectionTitle(_ title: LocalizedStringKey, icon: String, expanded: Binding<Bool>, canExpand: Bool) -> some View {
+        HStack {
+            Label(title, systemImage: icon).font(.headline)
+            Spacer()
+            if canExpand {
+                Button(expanded.wrappedValue ? "Show Less" : "Show More") {
+                    expanded.wrappedValue.toggle()
+                }
+                .buttonStyle(.link)
+            }
+        }
+    }
+
     private func refreshFavorites() {
         appFavorites = IconFavoriteManager.shared.getAppFavorites(for: setPath.url.universalPath())
     }
@@ -462,44 +397,23 @@ struct ChangeView: View {
     private func handleDrop(providers: [NSItemProvider]) -> Bool {
         guard let provider = providers.first else { return false }
 
-        // Try file URL first (covers dragged files from Finder)
-        if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
-                guard let data = item as? Data,
-                      let url = URL(dataRepresentation: data, relativeTo: nil) else { return }
-                let imageTypes: Set<String> = ["png", "jpg", "jpeg", "tiff", "tif", "icns", "heic", "webp", "bmp", "gif", "svg"]
-                guard imageTypes.contains(url.pathExtension.lowercased()) else { return }
-                DispatchQueue.main.async {
-                    importedImageURL = url
-                }
-            }
-            return true
+        let isFile = provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
+        let type = isFile ? UTType.fileURL : .image
+        guard provider.hasItemConformingToTypeIdentifier(type.identifier) else { return false }
+        provider.loadItem(forTypeIdentifier: type.identifier, options: nil) { item, _ in
+            // Resolve provider-owned URLs before the callback returns.
+            let preview = LocalIconImport(item: item, isFileURL: isFile)
+            DispatchQueue.main.async { presentImport(preview) }
         }
+        return true
+    }
 
-        // Try image data directly (covers dragged images from other apps)
-        if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
-            provider.loadItem(forTypeIdentifier: UTType.image.identifier, options: nil) { item, _ in
-                if let url = item as? URL {
-                    DispatchQueue.main.async {
-                        importedImageURL = url
-                    }
-                } else if let data = item as? Data, let image = NSImage(data: data) {
-                    // Save to temp file and set URL
-                    let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("dropped_icon_\(UUID().uuidString).png")
-                    if let tiffData = image.tiffRepresentation,
-                       let bitmapRep = NSBitmapImageRep(data: tiffData),
-                       let pngData = bitmapRep.representation(using: .png, properties: [:]) {
-                        try? pngData.write(to: tempURL)
-                        DispatchQueue.main.async {
-                            importedImageURL = tempURL
-                        }
-                    }
-                }
-            }
-            return true
+    private func presentImport(_ preview: LocalIconImport?) {
+        guard let preview else {
+            setIconError = NSLocalizedString("The selected file is not a valid image.", comment: "Local icon load error")
+            return
         }
-
-        return false
+        importedPreview = preview
     }
 
     private func chooseLocalIcon() {
@@ -509,7 +423,7 @@ struct ChangeView: View {
         panel.canChooseDirectories = false
         panel.begin { response in
             if response == .OK, let url = panel.url {
-                importedImageURL = url
+                presentImport(LocalIconImport(item: url, isFileURL: true))
             }
         }
     }
@@ -593,10 +507,8 @@ struct ChangeView: View {
         loadIconsTask?.cancel()
         currentLoadToken = UUID()
         pendingAutomaticLoadToken = nil
-        icons = []
         validIcons = []
         totalIconsCount = 0
-        successIconsCount = 0
         fetchError = nil
         isLoadingIcons = false
         hasRequestedIcons = false
@@ -627,9 +539,7 @@ struct ChangeView: View {
 
             await MainActor.run {
                 guard currentLoadToken == token else { return }
-                icons = fetchedIcons
                 totalIconsCount = fetchedIcons.count
-                successIconsCount = fetchedIcons.count
                 validIcons = fetchedIcons
                 fetchError = nil
                 isLoadingIcons = false
@@ -644,46 +554,11 @@ struct ChangeView: View {
             await MainActor.run {
                 if currentLoadToken == token {
                     fetchError = error.localizedDescription
-                    icons = []
                     validIcons = []
                     totalIconsCount = 0
-                    successIconsCount = 0
                     isLoadingIcons = false
                 }
             }
-        }
-    }
-    
-    static func friendlyErrorMessage(_ raw: String, appPath: String? = nil) -> String {
-        RestoreDefaultErrorPolicy.friendlyMessage(raw, appPath: appPath)
-    }
-
-    private func updateIconStatus(icon: IconRes, isValid: Bool) {
-        if !isValid && icon.isValidIcon {
-            icon.isValidIcon = false
-            if successIconsCount > 0 {
-                successIconsCount -= 1
-            }
-            validIcons.removeAll { $0.id == icon.id }
-        } else if isValid && !icon.isValidIcon {
-            icon.isValidIcon = true
-            successIconsCount += 1
-            if !validIcons.contains(where: { $0.id == icon.id }) {
-                validIcons.append(icon)
-            }
-        }
-    }
-}
-
-struct AppStoreProgressViewStyle: ProgressViewStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack {
-            ProgressView(configuration)
-                    .progressViewStyle(CircularProgressViewStyle(tint: .primary))
-                    .scaleEffect(0.5, anchor: .center)
-            Text("Loading")
-                    .font(.footnote)
-                    .foregroundColor(.primary)
         }
     }
 }
