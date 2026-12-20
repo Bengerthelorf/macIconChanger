@@ -91,6 +91,20 @@ struct IconAppearancePolicyTests {
             "Light and Dark slots should be independently selectable"
         )
 
+        let secondPath = "/Applications/Second.app"
+        let thirdPath = "/Applications/Third.app"
+        let mixedSelection = selection.union([.application(secondPath), .appearance(thirdPath, .dark)])
+        for appearance in IconAppearance.allCases {
+            expect(
+                IconAppearancePolicy.restoreTargets(
+                    for: [thirdPath, appPath, secondPath, "/Applications/Other.app"],
+                    selection: mixedSelection,
+                    currentAppearance: appearance
+                ) == [.appearance(thirdPath, .dark), .appearance(appPath, appearance), .application(secondPath)],
+                "restore in visible order and resolve two slots to the active appearance only once"
+            )
+        }
+
         selection = IconAppearancePolicy.toggling(.application(appPath), in: selection)
         expect(
             selection == [.application(appPath)],
@@ -162,9 +176,28 @@ struct IconAppearancePolicyTests {
         let permissionMessage = RestoreDefaultErrorPolicy.friendlyMessage(
             "Failed to remove custom icon file: You don’t have permission."
         )
-        for raw in ["Operation not permitted", "EPERM", "Failed to create resource fork", "Read-only file system"] {
+        for raw in [
+            "Operation not permitted", "EPERM", "Failed to create resource fork", "Read-only file system",
+            "fileicon: ERROR: Cannot modify '/System/Applications/Mail.app': you do not have write permissions.",
+            "Administrator approval failed: execution error: Permission denied (1)",
+            "ERROR: privileged app target is outside an approved application directory."
+        ] {
             let message = RestoreDefaultErrorPolicy.friendlyMessage(raw, appPath: "/System/Applications/Mail.app")
             expect(message.contains("system app"), "protected system apps must not suggest a repeated helper repair")
+        }
+        let writableVolume = RestoreDefaultErrorPolicy.friendlyMessage("Permission denied", appPath: "/System/Volumes/Data/Applications/Test.app")
+        expect(writableVolume.contains("App Management"), "data volume apps must retain the ordinary access guidance")
+        let missingPath = "/Applications/Read-only.app"
+        let missingMessage = "ERROR: APP_PATH does not exist: \(missingPath)"
+        expect(RestoreDefaultErrorPolicy.friendlyMessage(missingMessage, appPath: missingPath) == missingMessage,
+               "the target's name must not be used to classify helper errors")
+        for raw in [
+            "Background automation is paused until permanent helper permission is repaired.",
+            "This application needs to repair permissions.",
+            "ERROR: APP_PATH does not exist: /Applications/Permissions.app"
+        ] {
+            expect(RestoreDefaultErrorPolicy.friendlyMessage(raw, appPath: "/System/Applications/Mail.app") == raw,
+                   "the word permission alone must not be mistaken for a target write error")
         }
         let diskMessage = RestoreDefaultErrorPolicy.friendlyMessage("Read-only file system", appPath: "/Applications/Safari.app")
         expect(diskMessage.contains("read-only"), "read-only targets outside /System need accurate guidance")

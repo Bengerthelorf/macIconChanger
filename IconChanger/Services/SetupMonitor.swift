@@ -29,9 +29,18 @@ final class SetupMonitor: ObservableObject {
 #if DEBUG
         if UIReviewMode.isEnabled {
             let state = ProcessInfo.processInfo.environment["ICONCHANGER_UI_REVIEW_HEALTH"]
-            let reviewHealth: SetupHealth = state == "manual" ? .manualMode
-                : state == "missing" ? .missingHelperFiles(["helper.sh"])
-                : .ready
+            let reviewHealth: SetupHealth
+            switch state {
+            case "checking": reviewHealth = .checking
+            case "folder": reviewHealth = .needsFolderPermission
+            case "manual": reviewHealth = .manualMode
+            case "missing": reviewHealth = .missingHelperFiles(["helper.sh"])
+            case "outdated": reviewHealth = .outdatedHelperFiles
+            case "cleanup": reviewHealth = .needsLegacyPermissionCleanup
+            case "management": reviewHealth = .needsAppManagementPermission
+            case "error": reviewHealth = .error(HelperInstallationError.failed.localizedDescription)
+            default: reviewHealth = .ready
+            }
             publish(reviewHealth)
             completion?(reviewHealth)
             return

@@ -11,6 +11,7 @@ sed '/^struct IconUndoSnapshot/,$d' \
 
 swiftc \
     "$REPO_ROOT/IconChanger/Services/BackgroundSchedulePolicy.swift" \
+    "$REPO_ROOT/IconChanger/Services/IconAppearancePolicy.swift" \
     "$TEST_ROOT/IconCache.swift" \
     "$REPO_ROOT/tests/app-version-metadata.swift" \
     -o "$TEST_ROOT/app-version-metadata-tests"

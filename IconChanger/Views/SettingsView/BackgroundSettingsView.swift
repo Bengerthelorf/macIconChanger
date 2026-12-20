@@ -4,14 +4,14 @@
 //
 
 import SwiftUI
-import UserNotifications
+import ServiceManagement
 
 struct BackgroundSettingsView: View {
     @StateObject private var setupMonitor = SetupMonitor.shared
     @StateObject private var backgroundService = BackgroundService.shared
     @StateObject private var appearanceSwitchService = IconAppearanceSwitchService.shared
 
-    private let intervalOptions = [
+    private let intervalOptions: [(Int, LocalizedStringKey)] = [
         (1, "Every Hour"),
         (3, "Every 3 Hours"),
         (6, "Every 6 Hours"),
@@ -22,7 +22,7 @@ struct BackgroundSettingsView: View {
         (0, "Custom...")
     ]
 
-    private let checkIntervalOptions = [
+    private let checkIntervalOptions: [(Int, LocalizedStringKey)] = [
         (5, "Every 5 Minutes"),
         (15, "Every 15 Minutes"),
         (30, "Every 30 Minutes"),
@@ -31,15 +31,53 @@ struct BackgroundSettingsView: View {
         (0, "Custom...")
     ]
 
-    @State private var showCustomRestoreIntervalDialog = false
-    @State private var temporaryCustomRestoreInterval: String = ""
-    @State private var showCustomCheckIntervalDialog = false
-    @State private var temporaryCustomCheckInterval: String = ""
+    private enum IntervalEditor: String, Identifiable {
+        case restore, check
+        var id: String { rawValue }
+    }
+
+    @State private var intervalEditor: IntervalEditor?
+    @State private var intervalInput = ""
+    @FocusState private var editingInterval: Bool
+
+    private var usesCustomRestoreInterval: Bool {
+        backgroundService.useCustomScheduledRestoreInterval ||
+            !intervalOptions.contains { $0.0 == backgroundService.scheduledRestoreInterval }
+    }
+
+    private func editInterval(_ editor: IntervalEditor) {
+        let value: Int
+        if editor == .restore {
+            value = usesCustomRestoreInterval
+                ? backgroundService.getActiveRestoreInterval()
+                : backgroundService.customScheduledRestoreInterval
+        } else {
+            value = backgroundService.autoRestoreCheckInterval
+        }
+        intervalInput = String(value)
+        intervalEditor = editor
+    }
 
     var body: some View {
         Form {
             Section {
-                Toggle("Launch at Login", isOn: $backgroundService.launchAtLogin)
+                Toggle("Launch at Login", isOn: Binding(
+                    get: { backgroundService.launchAtLogin },
+                    set: backgroundService.setLaunchAtLogin
+                ))
+                .disabled(backgroundService.loginItemNeedsApproval)
+
+                if backgroundService.loginItemNeedsApproval {
+                    Label("Allow IconChanger in Login Items to launch it at login.", systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
+                    Button("Open System Settings") {
+                        SMAppService.openSystemSettingsLoginItems()
+                    }
+                } else if let error = backgroundService.loginItemError {
+                    Label(error, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.red)
+                        .textSelection(.enabled)
+                }
 
                 if backgroundService.launchAtLogin {
                     Picker("Launch Behavior", selection: $backgroundService.launchBehavior) {
@@ -112,12 +150,11 @@ struct BackgroundSettingsView: View {
                     if backgroundService.enableScheduledRestore {
                         Picker("Interval", selection: Binding(
                             get: {
-                                backgroundService.useCustomScheduledRestoreInterval ? 0 : backgroundService.scheduledRestoreInterval
+                                usesCustomRestoreInterval ? 0 : backgroundService.scheduledRestoreInterval
                             },
                             set: { newValue in
                                 if newValue == 0 {
-                                    temporaryCustomRestoreInterval = "\(backgroundService.customScheduledRestoreInterval)"
-                                    showCustomRestoreIntervalDialog = true
+                                    editInterval(.restore)
                                 } else {
                                     backgroundService.scheduledRestoreInterval = newValue
                                     backgroundService.useCustomScheduledRestoreInterval = false
@@ -129,18 +166,19 @@ struct BackgroundSettingsView: View {
                             }
                         }
 
-                        if backgroundService.useCustomScheduledRestoreInterval {
+                        if usesCustomRestoreInterval {
                             LabeledContent("Custom Interval") {
                                 HStack(spacing: 6) {
-                                    Text(backgroundService.formatInterval(backgroundService.customScheduledRestoreInterval))
+                                    Text(backgroundService.formatInterval(backgroundService.getActiveRestoreInterval()))
                                         .foregroundColor(.blue)
                                     Button {
-                                        temporaryCustomRestoreInterval = "\(backgroundService.customScheduledRestoreInterval)"
-                                        showCustomRestoreIntervalDialog = true
+                                        editInterval(.restore)
                                     } label: {
                                         Image(systemName: "pencil.circle")
                                     }
                                     .buttonStyle(.borderless)
+                                    .help("Set Custom Restoration Interval")
+                                    .accessibilityLabel("Set Custom Restoration Interval")
                                 }
                             }
                         }
@@ -153,8 +191,11 @@ struct BackgroundSettingsView: View {
                         }
 
                         LabeledContent("Next Restore") {
-                            Text(calculateNextRestoreTime())
-                                .foregroundColor(.secondary)
+                            if let next = backgroundService.nextScheduledRestore {
+                                Text(formatDate(next)).foregroundStyle(.secondary)
+                            } else {
+                                Text("Not scheduled").foregroundStyle(.secondary)
+                            }
                         }
                     }
                 } header: {
@@ -172,8 +213,7 @@ struct BackgroundSettingsView: View {
                             },
                             set: { newValue in
                                 if newValue == 0 {
-                                    temporaryCustomCheckInterval = "\(backgroundService.autoRestoreCheckInterval)"
-                                    showCustomCheckIntervalDialog = true
+                                    editInterval(.check)
                                 } else {
                                     backgroundService.autoRestoreCheckInterval = newValue
                                 }
@@ -190,12 +230,13 @@ struct BackgroundSettingsView: View {
                                     Text(backgroundService.formatMinuteInterval(backgroundService.autoRestoreCheckInterval))
                                         .foregroundColor(.blue)
                                     Button {
-                                        temporaryCustomCheckInterval = "\(backgroundService.autoRestoreCheckInterval)"
-                                        showCustomCheckIntervalDialog = true
+                                        editInterval(.check)
                                     } label: {
                                         Image(systemName: "pencil.circle")
                                     }
                                     .buttonStyle(.borderless)
+                                    .help("Set Custom Check Interval")
+                                    .accessibilityLabel("Set Custom Check Interval")
                                 }
                             }
                         }
@@ -239,93 +280,69 @@ struct BackgroundSettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .sheet(isPresented: $showCustomRestoreIntervalDialog) {
-            customRestoreIntervalDialog
+        .onAppear { backgroundService.refreshLoginItemStatus() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            backgroundService.refreshLoginItemStatus()
         }
-        .sheet(isPresented: $showCustomCheckIntervalDialog) {
-            customCheckIntervalDialog
+        .sheet(item: $intervalEditor) { editor in
+            customIntervalDialog(editor)
         }
     }
 
-    private var customRestoreIntervalDialog: some View {
-        VStack(spacing: 20) {
-            Text("Set Custom Restoration Interval")
-                .font(.headline)
-
-            HStack {
-                TextField("Hours", text: $temporaryCustomRestoreInterval)
-                    .frame(width: 80)
-                    .textFieldStyle(.roundedBorder)
-                Text("hours")
-            }
-
-            Text("Enter a custom interval (in hours) for automatic icon restoration.")
-                .font(.caption)
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
-            Text("1–8,760 hours")
-                .font(.caption)
-                .foregroundColor(.secondary)
-
-            HStack(spacing: 20) {
-                Button("Cancel") {
-                    showCustomRestoreIntervalDialog = false
+    private func customIntervalDialog(_ editor: IntervalEditor) -> some View {
+        let restore = editor == .restore
+        let value = restore
+            ? BackgroundSchedulePolicy.validRestoreInterval(intervalInput)
+            : BackgroundSchedulePolicy.validCheckInterval(intervalInput)
+        let range: LocalizedStringKey = restore ? "1–8,760 hours" : "1–525,600 minutes"
+        let unit: LocalizedStringKey = restore ? "Hours" : "Minutes"
+        let title: LocalizedStringKey = restore ? "Set Custom Restoration Interval" : "Set Custom Check Interval"
+        let instruction: LocalizedStringKey = restore
+            ? "Enter a custom interval (in hours) for automatic icon restoration."
+            : "Enter a custom interval (in minutes) for checking app updates."
+        let suffix: LocalizedStringKey = restore ? "hours" : "minutes"
+        return VStack(alignment: .leading, spacing: 16) {
+            Text(title).font(.headline)
+            Text(instruction).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    TextField(unit, text: $intervalInput)
+                        .frame(width: 105)
+                        .textFieldStyle(.roundedBorder)
+                        .focused($editingInterval)
+                        .accessibilityLabel(Text(unit))
+                        .accessibilityHint(Text(range))
+                    Text(suffix)
                 }
-                .keyboardShortcut(.cancelAction)
-
+                if value == nil {
+                    Label(range, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.red)
+                        .font(.callout)
+                } else {
+                    Text(range).font(.callout).foregroundStyle(.secondary)
+                }
+            }
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { intervalEditor = nil }
+                    .keyboardShortcut(.cancelAction)
                 Button("Save") {
-                    if let hours = BackgroundSchedulePolicy.validRestoreInterval(temporaryCustomRestoreInterval) {
-                        backgroundService.customScheduledRestoreInterval = hours
+                    guard let value else { return }
+                    if restore {
+                        backgroundService.customScheduledRestoreInterval = value
                         backgroundService.useCustomScheduledRestoreInterval = true
+                    } else {
+                        backgroundService.autoRestoreCheckInterval = value
                     }
-                    showCustomRestoreIntervalDialog = false
+                    intervalEditor = nil
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(BackgroundSchedulePolicy.validRestoreInterval(temporaryCustomRestoreInterval) == nil)
+                .disabled(value == nil)
             }
         }
-        .padding()
-        .frame(width: 350)
-    }
-
-    private var customCheckIntervalDialog: some View {
-        VStack(spacing: 20) {
-            Text("Set Custom Check Interval")
-                .font(.headline)
-
-            HStack {
-                TextField("Minutes", text: $temporaryCustomCheckInterval)
-                    .frame(width: 80)
-                    .textFieldStyle(.roundedBorder)
-                Text("minutes")
-            }
-
-            Text("Enter a custom interval (in minutes) for checking app updates.")
-                .font(.caption)
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
-            Text("1–525,600 minutes")
-                .font(.caption)
-                .foregroundColor(.secondary)
-
-            HStack(spacing: 20) {
-                Button("Cancel") {
-                    showCustomCheckIntervalDialog = false
-                }
-                .keyboardShortcut(.cancelAction)
-
-                Button("Save") {
-                    if let minutes = BackgroundSchedulePolicy.validCheckInterval(temporaryCustomCheckInterval) {
-                        backgroundService.autoRestoreCheckInterval = minutes
-                    }
-                    showCustomCheckIntervalDialog = false
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(BackgroundSchedulePolicy.validCheckInterval(temporaryCustomCheckInterval) == nil)
-            }
-        }
-        .padding()
-        .frame(width: 350)
+        .padding(20)
+        .frame(width: 360)
+        .onAppear { editingInterval = true }
     }
 
     private static let shortDateFormatter: DateFormatter = {
@@ -338,17 +355,4 @@ struct BackgroundSettingsView: View {
     private func formatDate(_ date: Date) -> String {
         Self.shortDateFormatter.string(from: date)
     }
-
-    private func calculateNextRestoreTime() -> String {
-        guard backgroundService.enableScheduledRestore && backgroundService.lastScheduledRestore != Date.distantPast else {
-            return NSLocalizedString("Not scheduled", comment: "Status when no restore is scheduled")
-        }
-
-        let interval = backgroundService.useCustomScheduledRestoreInterval ?
-            backgroundService.customScheduledRestoreInterval : backgroundService.scheduledRestoreInterval
-
-        let nextRestoreDate = backgroundService.lastScheduledRestore.addingTimeInterval(TimeInterval(interval) * 3600)
-        return Self.shortDateFormatter.string(from: nextRestoreDate)
-    }
-
 }

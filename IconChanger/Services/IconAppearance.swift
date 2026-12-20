@@ -83,6 +83,7 @@ final class AppearanceIconStore {
         updated.setFileName(newFileName, for: appearance)
         updated.lastAppliedAppearance = nil
         updated.updatedAt = Date()
+        updated.appVersion = IconCache.currentVersion(for: appPath)
 
         var snapshot = configurations
         snapshot[appPath] = updated
@@ -112,6 +113,7 @@ final class AppearanceIconStore {
         }
         configuration.lastAppliedAppearance = appearance
         configuration.updatedAt = Date()
+        configuration.appVersion = IconCache.currentVersion(for: appPath)
         var snapshot = configurations
         snapshot[appPath] = configuration
         do {
@@ -203,6 +205,7 @@ final class AppearanceIconStore {
             updated.appName = appName
             updated.lastAppliedAppearance = nil
             updated.updatedAt = Date()
+            updated.appVersion = IconCache.currentVersion(for: appPath)
             var snapshot = configurations
             snapshot[appPath] = updated
             do {

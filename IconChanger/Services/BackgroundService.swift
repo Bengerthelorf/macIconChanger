@@ -25,11 +25,10 @@ import os
         case hidden = 1
     }
 
-    @Published var launchAtLogin: Bool = false {
-        didSet {
-            updateLoginItem()
-        }
-    }
+    @Published private(set) var launchAtLogin = false
+    @Published private(set) var loginItemNeedsApproval = false
+    @Published private(set) var loginItemError: String?
+    @Published private(set) var nextScheduledRestore: Date?
 
     @Published var launchBehavior: LaunchBehavior = .openWindow {
         didSet {
@@ -224,7 +223,7 @@ import os
             self.launchBehavior = behavior
         }
 
-        self.launchAtLogin = (SMAppService.mainApp.status == .enabled)
+        refreshLoginItemStatus()
 
         NotificationCenter.default.addObserver(
             self,
@@ -234,18 +233,33 @@ import os
         )
     }
 
-    private func updateLoginItem() {
+    func refreshLoginItemStatus() {
         guard !UIReviewMode.isEnabled else { return }
+        let status = SMAppService.mainApp.status
+        launchAtLogin = status == .enabled
+        loginItemNeedsApproval = status == .requiresApproval
+        loginItemError = nil
+    }
+
+    func setLaunchAtLogin(_ enabled: Bool) {
+        guard !UIReviewMode.isEnabled else {
+            launchAtLogin = enabled
+            return
+        }
         let diagnosticsContext = DiagnosticsContext(
             operation: .permission,
             source: .system
         )
         let timer = DiagnosticsTimer()
         do {
-            if launchAtLogin {
+            if enabled {
                 try SMAppService.mainApp.register()
             } else {
                 try SMAppService.mainApp.unregister()
+            }
+            refreshLoginItemStatus()
+            if launchAtLogin != enabled && !loginItemNeedsApproval {
+                loginItemError = NSLocalizedString("Unable to update the login item.", comment: "Login item update did not take effect")
             }
             DiagnosticsLogger.shared.log(
                 .operation,
@@ -258,6 +272,10 @@ import os
                 ]
             )
         } catch {
+            refreshLoginItemStatus()
+            if !loginItemNeedsApproval {
+                loginItemError = error.localizedDescription
+            }
             logger.error("Failed to update login item: \(error.localizedDescription)")
             DiagnosticsLogger.shared.log(
                 .failure,
@@ -274,7 +292,10 @@ import os
     }
 
     func startBackgroundService() {
-        guard !UIReviewMode.isEnabled else { return }
+        guard !UIReviewMode.isEnabled else {
+            setupTimers()
+            return
+        }
         let diagnosticsContext = DiagnosticsContext(
             operation: .background,
             source: .system
@@ -288,13 +309,13 @@ import os
             return
         }
         isRunning = true
+        runInBackground = true
 
         applyVisibility(changedPreference: .dock)
 
         requestNotificationPermission()
         setupTimers()
 
-        runInBackground = true
         DiagnosticsLogger.shared.log(
             .operation,
             phase: "background_service.started",
@@ -335,6 +356,8 @@ import os
     }
 
     func stopBackgroundService() {
+        nextScheduledRestore = nil
+        guard !UIReviewMode.isEnabled else { return }
         let diagnosticsContext = DiagnosticsContext(
             operation: .background,
             source: .system
@@ -377,6 +400,10 @@ import os
     }
 
     @objc private func handleSetupHealthDidChange() {
+        if UIReviewMode.isEnabled {
+            setupTimers()
+            return
+        }
         let health = SetupMonitor.shared.health
         if let button = statusItem?.button {
             button.image = NSImage(
@@ -410,7 +437,7 @@ import os
     }
 
     func handleLastWindowClosed() {
-        guard runInBackground else { return }
+        guard runInBackground, !UIReviewMode.isEnabled else { return }
         if !showInDock {
             NSApp.setActivationPolicy(.accessory)
         }
@@ -418,6 +445,7 @@ import os
     }
 
     func updateStatusMenu() {
+        guard !UIReviewMode.isEnabled else { return }
         let menu = NSMenu()
 
         let appName = Bundle.main.infoDictionary?["CFBundleName"] as? String ?? "IconChanger"
@@ -570,6 +598,7 @@ import os
     }
 
     private func updateDockVisibility() {
+        guard !UIReviewMode.isEnabled else { return }
         let hasVisibleWindow = NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain })
         if runInBackground && !showInDock && !hasVisibleWindow {
             NSApp.setActivationPolicy(.accessory)
@@ -616,11 +645,11 @@ import os
         }
         enableAppearanceIconSwitching = defaults.bool(forKey: "enableAppearanceIconSwitching")
         enableScheduledRestore = defaults.bool(forKey: "enableScheduledRestore")
-        scheduledRestoreInterval = max(1, defaults.integer(forKey: "scheduledRestoreInterval"))
-        customScheduledRestoreInterval = max(1, defaults.integer(forKey: "customScheduledRestoreInterval"))
+        scheduledRestoreInterval = defaults.object(forKey: "scheduledRestoreInterval") as? Int ?? 24
+        customScheduledRestoreInterval = defaults.object(forKey: "customScheduledRestoreInterval") as? Int ?? 36
         useCustomScheduledRestoreInterval = defaults.bool(forKey: "useCustomScheduledRestoreInterval")
         enableAutoRestoreOnUpdate = defaults.bool(forKey: "enableAutoRestoreOnUpdate")
-        autoRestoreCheckInterval = max(1, defaults.integer(forKey: "autoRestoreCheckInterval"))
+        autoRestoreCheckInterval = defaults.object(forKey: "autoRestoreCheckInterval") as? Int ?? 15
         if let raw = defaults.object(forKey: "launchBehavior") as? Int,
            let behavior = LaunchBehavior(rawValue: raw) {
             launchBehavior = behavior
@@ -682,7 +711,7 @@ import os
     }
 
     private func rescheduleIfRunning(changed: Bool) {
-        guard changed, isRunning else { return }
+        guard changed, isRunning || UIReviewMode.isEnabled else { return }
         setupTimers()
         updateStatusMenu()
     }
@@ -695,18 +724,21 @@ import os
         cancelTimer(&scheduledRestoreTimer)
         cancelTimer(&updateCheckTimer)
         cancelTimer(&fetchCacheCleanupTimer)
-        let backgroundAutomationAvailable =
-            SetupMonitor.shared.health.backgroundAutomationAvailable
+        guard runInBackground, isRunning || UIReviewMode.isEnabled else {
+            nextScheduledRestore = nil
+            return
+        }
+        let backgroundAutomationAvailable = SetupMonitor.shared.health.backgroundAutomationAvailable
+        let now = Date()
+        let intervalSeconds = TimeInterval(getActiveRestoreInterval()) * 3600
+        let delay = BackgroundSchedulePolicy.nextDelay(
+            interval: intervalSeconds, lastRun: lastScheduledRestore, now: now, minimumDelay: 60
+        )
+        nextScheduledRestore = enableScheduledRestore && backgroundAutomationAvailable
+            ? now.addingTimeInterval(delay) : nil
+        guard !UIReviewMode.isEnabled else { return }
 
-        if enableScheduledRestore && backgroundAutomationAvailable {
-            let intervalHours = getActiveRestoreInterval()
-            let intervalSeconds = TimeInterval(intervalHours) * 3600
-            let delay = BackgroundSchedulePolicy.nextDelay(
-                interval: intervalSeconds,
-                lastRun: lastScheduledRestore,
-                minimumDelay: 60
-            )
-
+        if nextScheduledRestore != nil {
             scheduledRestoreTimer = makeOneShotThenRepeatingTimer(
                 initialDelay: delay,
                 repeatingInterval: intervalSeconds
@@ -779,7 +811,8 @@ import os
                                                repeatingInterval: TimeInterval,
                                                handler: @escaping @Sendable () -> Void) -> DispatchSourceTimer {
         let timer = DispatchSource.makeTimerSource(queue: timerQueue)
-        let leeway = max(30, Int(repeatingInterval * 0.10))
+        // Do not defer the first one-minute restore by days for a yearly interval.
+        let leeway = min(30, Int(initialDelay * 0.10))
         timer.schedule(deadline: .now() + initialDelay, repeating: repeatingInterval, leeway: .seconds(leeway))
         timer.setEventHandler(handler: handler)
         timer.resume()
@@ -795,7 +828,8 @@ import os
             operation: .background,
             source: .scheduled
         )
-        guard enableScheduledRestore else {
+        guard isRunning, runInBackground, enableScheduledRestore,
+              SetupMonitor.shared.health.backgroundAutomationAvailable else {
             DiagnosticsLogger.shared.log(
                 .skipped,
                 phase: "scheduled_restore.disabled",
@@ -807,6 +841,7 @@ import os
         let interval = getActiveRestoreInterval()
         let timeInterval = TimeInterval(interval) * 3600
         let nextRestoreTime = lastScheduledRestore.addingTimeInterval(timeInterval)
+        nextScheduledRestore = Date().addingTimeInterval(timeInterval)
 
         if Date() >= nextRestoreTime {
             DiagnosticsLogger.shared.log(
@@ -835,7 +870,8 @@ import os
             source: .appUpdate
         )
         let timer = DiagnosticsTimer()
-        guard enableAutoRestoreOnUpdate else {
+        guard isRunning, runInBackground, enableAutoRestoreOnUpdate,
+              SetupMonitor.shared.health.backgroundAutomationAvailable else {
             DiagnosticsLogger.shared.log(
                 .skipped,
                 phase: "app_update_check.disabled",
@@ -990,6 +1026,7 @@ import os
                 let result = try await iconManager.restoreAllCachedIcons()
                 await MainActor.run {
                     lastScheduledRestore = Date()
+                    setupTimers()
                 }
                 updateStatusMenu()
                 showRestoreNotification(result: result)
@@ -1009,30 +1046,13 @@ import os
     }
 
     private func checkCachedAppsForUpdates() async throws -> [AppItem] {
-        let cachedIcons = IconCacheManager.shared.getAllCachedIcons()
-        guard !cachedIcons.isEmpty else { return [] }
-
-        let updatedApps: [AppItem] = cachedIcons.compactMap { cache in
-            let appPath = cache.appPath
-            guard FileManager.default.fileExists(atPath: appPath) else { return nil }
-
-            guard CachedAppUpdatePolicy.hasUpdate(
-                cachedVersion: cache.appVersion,
-                currentVersion: IconCache.currentVersion(for: appPath),
-                cachedAt: cache.timestamp,
-                modifiedAt: IconCache.updateReferenceModificationDate(
-                    for: appPath
-                )
-            ) else { return nil }
-
-            return AppItem(
-                name: cache.appName,
-                url: URL(fileURLWithPath: appPath),
-                originalAppInfo: nil
-            )
+        CachedAppUpdatePolicy.updatedApps(
+            cachedIcons: IconCacheManager.shared.getAllCachedIcons(),
+            appearanceConfigurations: AppearanceIconStore.shared.getAllConfigurations(),
+            switchingEnabled: enableAppearanceIconSwitching
+        ).map { target in
+            AppItem(name: target.name, url: target.url, originalAppInfo: nil)
         }
-
-        return updatedApps
     }
 
     private func restoreUpdatedApps(_ apps: [AppItem]) async -> IconManager.RestoreResult {

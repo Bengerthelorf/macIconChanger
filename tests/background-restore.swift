@@ -14,12 +14,6 @@ enum FixtureError: Error {
 
 @MainActor
 final class IconManager {
-    struct RestoreResult {
-        var restored = 0
-        var skippedNotInstalled = 0
-        var failed: [(String, Error)] = []
-    }
-
     var calls: [String] = []
 
     func restoreCachedIcon(
@@ -29,12 +23,62 @@ final class IconManager {
         source: DiagnosticsSource
     ) async throws -> Bool {
         precondition(!allowRepair && !refreshDock && source == .appUpdate)
+        return try await restoreCachedIcon(for: app, refreshDock: refreshDock)
+    }
+
+    func restoreCachedIcon(for app: AppItem, refreshDock: Bool) async throws -> Bool {
+        precondition(!refreshDock)
         calls.append(app.name)
         switch app.name {
         case "Broken": throw FixtureError.missingIcon
         case "No Eligible Icon": return false
+        case "Stop":
+            withUnsafeCurrentTask { $0?.cancel() }
+            return true
         default: return true
         }
+    }
+}
+
+enum SystemAppearanceMonitor {
+    static func readAppearance() -> IconAppearance { .dark }
+}
+
+@MainActor
+final class CacheSelectionHarness {
+    struct Item {
+        let appName: String
+        let appPath: String
+    }
+
+    let iconManager = IconManager()
+    var items: [Item] = []
+    var total = 0, completed = 0, currentAppName = ""
+
+    func appItem(path: String, name: String) throws -> AppItem { AppItem(name: name) }
+
+    func restore(item: Item, appearance: IconAppearance) async throws {
+        iconManager.calls.append("\(item.appName) \(appearance.rawValue)")
+    }
+
+    func run(_ names: [String]) async throws -> IconManager.RestoreResult {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        var targets = Set<IconCacheSelectionTarget>()
+        for name in names {
+            let url = root.appendingPathComponent(name)
+            if name != "Missing" {
+                try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            }
+            items.append(Item(appName: name, appPath: url.path))
+            if name == "Pair" {
+                targets.insert(.appearance(url.path, .light))
+                targets.insert(.appearance(url.path, .dark))
+            } else {
+                targets.insert(.application(url.path))
+            }
+        }
+        return await restoreSelected(targets)
     }
 }
 
@@ -84,7 +128,7 @@ final class UNUserNotificationCenter {
 @main
 enum BackgroundRestoreTests {
     @MainActor
-    static func main() async {
+    static func main() async throws {
         let harness = BackgroundRestoreHarness()
         let result = await harness.restoreUpdatedApps([
             AppItem(name: "Broken"),
@@ -153,6 +197,28 @@ enum BackgroundRestoreTests {
             fail("scheduled restore notifications must retain partial results")
         }
         print("PASS: background app restore continues after failures and reports actual successes")
+
+        let selected = CacheSelectionHarness()
+        let summary = try await selected.run(["Missing", "Broken", "Pair", "No Eligible Icon", "Healthy"])
+        guard summary.skippedNoEligibleIcon == 1, summary.skippedNotInstalled == 1,
+              summary.restored == 2, summary.failed.count == 1,
+              summary.summary.contains("2 icons restored."), summary.summary.contains("1 failed."),
+              summary.summary.contains("1 skipped (no applicable icon)."),
+              summary.summary.contains("1 skipped (app not installed)."),
+              summary.details.contains("Broken:"), !summary.summary.contains("Broken:"),
+              selected.total == 5, selected.completed == 5,
+              selected.iconManager.calls == ["Broken", "Pair dark", "No Eligible Icon", "Healthy"],
+              DockRefreshService.calls == 1 else {
+            fail("selected restore must report real outcomes and write at most one appearance per app")
+        }
+        let stopped = CacheSelectionHarness()
+        let partial = try await Task { @MainActor in
+            try await stopped.run(["Stop", "After Stop"])
+        }.value
+        guard stopped.iconManager.calls == ["Stop"], partial.restored == 1, stopped.completed == 1 else {
+            fail("Cancel must let the current app finish and skip subsequent writes")
+        }
+        print("PASS: cache selection handles skips, errors, two-slot selection and cancellation")
     }
 
     private static func fail(_ message: String) -> Never {

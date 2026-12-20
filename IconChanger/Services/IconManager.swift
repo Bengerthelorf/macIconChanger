@@ -209,8 +209,8 @@ class IconManager: ObservableObject {
         }
     }
     
-    func ensureHelperFilesCopied() {
-        guard !UIReviewMode.isEnabled else { return }
+    func ensureHelperFilesCopied() throws {
+        try UIReviewMode.requireLiveApplication()
         let diagnosticsContext = DiagnosticsContext(operation: .setup)
         let timer = DiagnosticsTimer()
         diagnostics.log(
@@ -226,7 +226,7 @@ class IconManager: ObservableObject {
                 context: diagnosticsContext,
                 durationMilliseconds: timer.elapsedMilliseconds
             )
-            return
+            throw HelperInstallationError.missingResources
         }
         guard let helperBundlePath = Bundle.main.path(forResource: "helper", ofType: "sh") else {
             logger.error("Cannot find 'helper.sh' in bundle.")
@@ -236,7 +236,7 @@ class IconManager: ObservableObject {
                 context: diagnosticsContext,
                 durationMilliseconds: timer.elapsedMilliseconds
             )
-            return
+            throw HelperInstallationError.missingResources
         }
 
         let helperDir   = helperDirectoryURL.path
@@ -273,13 +273,12 @@ class IconManager: ObservableObject {
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
         task.arguments = ["-e", appleScript]
-        task.standardOutput = Pipe()
+        task.standardOutput = FileHandle.nullDevice
         let errPipe = Pipe()
         task.standardError = errPipe
 
         do {
             try task.run()
-            task.waitUntilExit()
         } catch {
             logger.error("Failed to launch osascript for helper install: \(error.localizedDescription)")
             diagnostics.log(
@@ -289,11 +288,13 @@ class IconManager: ObservableObject {
                 durationMilliseconds: timer.elapsedMilliseconds,
                 details: DiagnosticsLogger.errorDetails(error)
             )
-            return
+            throw HelperInstallationError.failed
         }
 
+        let errorData = errPipe.fileHandleForReading.readDataToEndOfFile()
+        task.waitUntilExit()
         if task.terminationStatus != 0 {
-            let errMsg = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            let errMsg = String(decoding: errorData, as: UTF8.self)
             logger.error("Helper file install failed (status \(task.terminationStatus)): \(errMsg)")
             diagnostics.log(
                 .failure,
@@ -305,6 +306,7 @@ class IconManager: ObservableObject {
                     "process_stderr": errMsg,
                 ]
             )
+            throw HelperInstallationError.failure(stderr: errMsg)
         } else {
             logger.log("Helper files installed successfully at \(helperDir).")
             cleanupLegacyHelperFiles()
@@ -403,7 +405,7 @@ class IconManager: ObservableObject {
     private func ensureSetupCompleted(allowRepair: Bool = true) throws {
         if UIReviewMode.isEnabled { return }
         if allowRepair {
-            ensureHelperFilesCopied()
+            try ensureHelperFilesCopied()
         }
 
         let status = checkSetupStatus()
@@ -692,7 +694,27 @@ class IconManager: ObservableObject {
     struct RestoreResult {
         var restored: Int = 0
         var skippedNotInstalled: Int = 0
+        var skippedNoEligibleIcon: Int = 0
         var failed: [(String, Error)] = []
+
+        var summary: String {
+            var lines = [String(format: NSLocalizedString("%lld icons restored.", comment: ""), restored)]
+            if skippedNotInstalled > 0 {
+                lines.append(String(format: NSLocalizedString("%lld skipped (app not installed).", comment: ""), skippedNotInstalled))
+            }
+            if skippedNoEligibleIcon > 0 {
+                lines.append(String(format: NSLocalizedString("%lld skipped (no applicable icon).", comment: ""), skippedNoEligibleIcon))
+            }
+            if !failed.isEmpty {
+                lines.append(String(format: NSLocalizedString("%lld failed.", comment: ""), failed.count))
+            }
+            return lines.joined(separator: "\n")
+        }
+
+        var details: String {
+            let errors = failed.prefix(5).map { "\($0.0): \($0.1.localizedDescription)" }
+            return errors.isEmpty ? summary : summary + "\n\n" + errors.joined(separator: "\n")
+        }
     }
 
     @discardableResult
@@ -803,6 +825,7 @@ class IconManager: ObservableObject {
         }
 
         for (index, appPath) in allPaths.enumerated() {
+            guard !Task.isCancelled else { break }
             let appName = cacheByPath[appPath]?.appName
                 ?? appearanceByPath[appPath]?.appName
                 ?? URL(fileURLWithPath: appPath).deletingPathExtension().lastPathComponent
@@ -855,6 +878,7 @@ class IconManager: ObservableObject {
                         durationMilliseconds: appTimer.elapsedMilliseconds
                     )
                 } else {
+                    result.skippedNoEligibleIcon += 1
                     diagnostics.log(
                         .skipped,
                         phase: "restore.no_eligible_icon",
@@ -1363,6 +1387,7 @@ class IconManager: ObservableObject {
                 )
                 output = try runHelperWithAdministratorPrivileges(
                     arguments: arguments,
+                    appPath: appPath,
                     diagnosticsContext: diagnosticsContext
                 )
                 errorOutput = ""
@@ -1386,7 +1411,12 @@ class IconManager: ObservableObject {
                 if permissionResult == .permissionMissing {
                     message = "Background automation is paused until permanent helper permission is repaired."
                 } else {
-                    message = "Helper tool failed (status: \(exitStatus)): \(combined.isEmpty ? "No output" : combined)"
+                    // Classify only the helper's target errors. Cache and setup errors
+                    // must retain their own descriptions, even for a system app.
+                    message = RestoreDefaultErrorPolicy.friendlyMessage(
+                        "Helper tool failed (status: \(exitStatus)): \(combined)",
+                        appPath: appPath
+                    )
                 }
                 throw NSError(
                     domain: "IconManager",
@@ -1445,6 +1475,7 @@ class IconManager: ObservableObject {
 
     private func runHelperWithAdministratorPrivileges(
         arguments: [String],
+        appPath: String,
         diagnosticsContext: DiagnosticsContext
     ) throws -> String {
         let command = (
@@ -1513,7 +1544,10 @@ class IconManager: ObservableObject {
                             "Administrator approval was canceled.",
                             comment: "Manual helper authorization canceled"
                         )
-                        : "Administrator approval failed: \(errorOutput)"
+                        : RestoreDefaultErrorPolicy.friendlyMessage(
+                            "Administrator approval failed: \(errorOutput)",
+                            appPath: appPath
+                        )
                 ]
             )
         }

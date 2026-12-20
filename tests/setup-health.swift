@@ -3,6 +3,14 @@ import Foundation
 @main
 enum SetupHealthTests {
     static func main() {
+        assertEqual(HelperInstallationError.failure(stderr: "执行错误：用户取消。 (-128)"), .cancelled)
+        assertEqual(HelperInstallationError.failure(stderr: "User canceled."), .cancelled)
+        assertEqual(HelperInstallationError.failure(stderr: "cp: /tmp/File-128: Permission denied"), .failed)
+        assertEqual(HelperInstallationError.failure(stderr: ""), .failed)
+        assertTrue(
+            HelperInstallationError.missingResources.localizedDescription != HelperInstallationError.failed.localizedDescription,
+            "a missing bundled helper requires different guidance than a rejected install"
+        )
         assertEqual(SetupHealth.ready.statusSymbolName, "app.badge.checkmark.fill")
         assertEqual(SetupHealth.manualMode.statusSymbolName, "exclamationmark.triangle.fill")
         assertFalse(

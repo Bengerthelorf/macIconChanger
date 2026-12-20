@@ -60,6 +60,14 @@ enum BackgroundScheduleTests {
             "out-of-range persisted settings must use a safe minimum"
         )
 
+        let now = Date(timeIntervalSince1970: 10_000)
+        for previous in [Date.distantPast, now.addingTimeInterval(-7200), now.addingTimeInterval(-3599)] {
+            let delay = BackgroundSchedulePolicy.nextDelay(
+                interval: 3600, lastRun: previous, now: now, minimumDelay: 60
+            )
+            assertEqual(delay, 60, "first and overdue restores must use the one-minute startup delay")
+        }
+
         assertEqual(
             BackgroundSchedulePolicy.nextDelay(
                 interval: 15 * 60,

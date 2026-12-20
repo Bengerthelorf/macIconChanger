@@ -68,6 +68,39 @@ struct IconCache: Codable, Identifiable {
     }
 }
 
+extension CachedAppUpdatePolicy {
+    static func updatedApps(
+        cachedIcons: [IconCache],
+        appearanceConfigurations: [AppearanceIconConfiguration],
+        switchingEnabled: Bool
+    ) -> [(name: String, url: URL)] {
+        var targets: [String: (name: String, timestamp: Date, version: String?)] = [:]
+        for cache in cachedIcons {
+            targets[cache.appPath] = (cache.appName, cache.timestamp, cache.appVersion)
+        }
+        // A light/dark pair can exist without a normal cached icon. If both
+        // exist, the normal record is already updated by either restore path.
+        if switchingEnabled {
+            for pair in appearanceConfigurations where pair.isComplete && targets[pair.appPath] == nil {
+                targets[pair.appPath] = (pair.appName, pair.updatedAt, pair.appVersion)
+            }
+        }
+        return targets.compactMap { path, target in
+            let url = URL(fileURLWithPath: path, isDirectory: true)
+            // Saving a file in a customized folder also changes its mtime.
+            guard url.pathExtension.caseInsensitiveCompare("app") == .orderedSame,
+                  FileManager.default.fileExists(atPath: path),
+                  hasUpdate(
+                    cachedVersion: target.version,
+                    currentVersion: target.version == nil ? nil : IconCache.currentVersion(for: path),
+                    cachedAt: target.timestamp,
+                    modifiedAt: target.version == nil ? IconCache.updateReferenceModificationDate(for: path) : nil
+                  ) else { return nil }
+            return (target.name, url)
+        }
+    }
+}
+
 struct IconUndoSnapshot {
     let image: NSImage
     let hadCustomIcon: Bool

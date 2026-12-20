@@ -10,15 +10,8 @@ import os
 struct PermissionList: Identifiable {
     let bookmarkedURL: URL
     let originalURLString: String
-    var path: String {
-        if let url = URL(string: originalURLString) {
-            return url.path
-        }
-        return bookmarkedURL.path
-    }
-    var displayPath: String {
-        return URL(fileURLWithPath: path).displayPath()
-    }
+    var path: String { bookmarkedURL.path }
+    var displayPath: String { bookmarkedURL.displayPath() }
     let id = UUID()
 }
 
@@ -174,7 +167,9 @@ class FolderPermission: ObservableObject {
         let urlString = url.absoluteString
         
         // Check if already exists
-        if permissions.contains(where: { $0.originalURLString == urlString }) {
+        if permissions.contains(where: {
+            $0.originalURLString == urlString || $0.bookmarkedURL.standardizedFileURL == url.standardizedFileURL
+        }) {
             DiagnosticsLogger.shared.log(
                 .skipped,
                 phase: "folder_bookmark.already_exists",
@@ -195,7 +190,6 @@ class FolderPermission: ObservableObject {
             
             permissions.append(PermissionList(bookmarkedURL: url, originalURLString: urlString))
             
-            objectWillChange.send()
             IconManager.shared.refresh()
             DiagnosticsLogger.shared.log(
                 .operation,
@@ -228,7 +222,8 @@ class FolderPermission: ObservableObject {
         permissions.remove(at: index)
         
         var currentBookmarks = bookmarks
-        currentBookmarks.removeValue(forKey: permission.bookmarkedURL.absoluteString)
+        // A resolved security-scoped bookmark can follow a moved or renamed folder.
+        currentBookmarks.removeValue(forKey: permission.originalURLString)
         bookmarks = currentBookmarks
         
         permission.bookmarkedURL.stopAccessingSecurityScopedResource()

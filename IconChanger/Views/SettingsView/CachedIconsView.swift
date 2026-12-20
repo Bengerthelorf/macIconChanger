@@ -22,14 +22,40 @@ private struct CachedIconDisplayItem: Identifiable {
     }
 }
 
+private struct CacheRemoval {
+    let targets: Set<IconCacheSelectionTarget>
+    let isAll: Bool
+    let appName: String?
+}
+
 struct CachedIconsView: View {
     @StateObject private var iconManager = IconManager.shared
     @State private var items: [CachedIconDisplayItem] = []
     @State private var selection: Set<IconCacheSelectionTarget> = []
-    @State private var isRestoring = false
-    @State private var restoreError: Error?
-    @State private var showRestoreSuccess = false
-    @State private var showDeleteConfirmation = false
+    @State private var restoreTask: Task<Void, Never>?
+    @State private var showingRestore = false
+    @State private var restoreResult: IconManager.RestoreResult?
+    @State private var restoreError: String?
+    @State private var stopRequested = false
+    @State private var currentAppName = ""
+    @State private var completed = 0
+    @State private var total = 0
+    @State private var pendingRemoval: CacheRemoval?
+    @FocusState private var listFocused: Bool
+
+    private var isBusy: Bool { restoreTask != nil || iconManager.isRestoring }
+
+    private var selectedPaths: Binding<Set<String>> {
+        Binding(
+            get: { IconAppearancePolicy.selectedApplicationPaths(in: selection) },
+            set: { paths in
+                // Native row selection replaces slot selections. A slot button
+                // can subsequently narrow a specific row to just Light or Dark.
+                guard paths != IconAppearancePolicy.selectedApplicationPaths(in: selection) else { return }
+                selection = Set(paths.map(IconCacheSelectionTarget.application))
+            }
+        )
+    }
 
     private var isAllSelected: Bool {
         !items.isEmpty && items.allSatisfy {
@@ -46,37 +72,37 @@ struct CachedIconsView: View {
                 actionBar
             }
         }
+        .disabled(isBusy)
         .onAppear(perform: loadItems)
+        .onChange(of: iconManager.iconRefreshTrigger) { _ in
+            if restoreTask == nil { loadItems() }
+        }
         .onReceive(
             NotificationCenter.default.publisher(for: .appearanceIconStoreDidChange)
         ) { _ in
-            loadItems()
+            if restoreTask == nil { loadItems() }
         }
-        .sheet(isPresented: $isRestoring) {
+        .sheet(isPresented: $showingRestore) {
             restoreProgress
-        }
-        .alert("Icons Restored", isPresented: $showRestoreSuccess) {
-            Button("OK", role: .cancel) { }
-        } message: {
-            Text("Custom icons have been successfully restored.")
+                .interactiveDismissDisabled(restoreTask != nil)
         }
         .confirmationDialog(
             deleteConfirmationTitle,
-            isPresented: $showDeleteConfirmation,
-            titleVisibility: .visible
-        ) {
+            isPresented: Binding(
+                get: { pendingRemoval != nil },
+                set: { if !$0 { pendingRemoval = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: pendingRemoval
+        ) { removal in
             Button(
-                isAllSelected ? "Clear All Cache" : "Remove Selected",
+                removal.isAll ? "Clear All Cache" : "Remove Selected",
                 role: .destructive
             ) {
-                if isAllSelected {
-                    clearCache()
-                } else {
-                    removeSelected()
-                }
+                remove(removal)
             }
             Button("Cancel", role: .cancel) { }
-        } message: {
+        } message: { _ in
             Text("This action cannot be undone. Removed icons must be assigned again.")
         }
     }
@@ -105,7 +131,7 @@ struct CachedIconsView: View {
     private var cacheList: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Text("Application")
+                Text("Name")
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text("Light")
                     .frame(width: 54)
@@ -115,34 +141,44 @@ struct CachedIconsView: View {
             .font(.caption)
             .foregroundColor(.secondary)
             .padding(.horizontal, 18)
+            .padding(.top, 16)
             .padding(.bottom, 5)
 
-            List(items) { item in
+            List(items, selection: selectedPaths) { item in
                 CachedIconRow(
                     item: item,
-                    appSelected: selection.contains(.application(item.appPath)),
                     lightSelected: selection.contains(.appearance(item.appPath, .light)),
                     darkSelected: selection.contains(.appearance(item.appPath, .dark)),
-                    onSelectApplication: {
-                        selection = IconAppearancePolicy.toggling(
-                            .application(item.appPath),
-                            in: selection
-                        )
-                    },
                     onSelectAppearance: { appearance in
+                        listFocused = true
                         selection = IconAppearancePolicy.toggling(
                             .appearance(item.appPath, appearance),
                             in: selection
                         )
                     },
                     onRestore: {
-                        restore(item: item, appearance: nil)
+                        startRestore(targets: [.application(item.appPath)])
                     },
                     onRemove: {
-                        removeApplication(item.appPath)
+                        pendingRemoval = CacheRemoval(
+                            targets: [.application(item.appPath)], isAll: false, appName: item.appName
+                        )
                     }
                 )
                 .padding(.vertical, 3)
+                .tag(item.appPath)
+            }
+            .accessibilityLabel("Icon Cache")
+            .focused($listFocused)
+            .onDeleteCommand(perform: selection.isEmpty ? nil : requestRemoval)
+            .onExitCommand { selection.removeAll() }
+
+            if selection.count > Set(selection.map(\.appPath)).count {
+                Text("When both icons are selected, Restore Selected uses the current system appearance.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal)
             }
         }
     }
@@ -165,64 +201,93 @@ struct CachedIconsView: View {
     @ViewBuilder
     private var cacheActions: some View {
         Button {
-            restoreAllIcons()
+            startRestore()
         } label: {
             Label("Restore All", systemImage: "arrow.clockwise")
         }
-        .disabled(items.isEmpty || isRestoring)
+        .disabled(items.isEmpty)
 
         Button {
-            restoreSelected()
+            startRestore(targets: selection)
         } label: {
             Label("Restore Selected", systemImage: "arrow.clockwise.circle")
         }
-        .disabled(selection.isEmpty || isRestoring)
+        .keyboardShortcut(.return, modifiers: .command)
+        .disabled(selection.isEmpty)
 
-        Button(role: .destructive) {
-            showDeleteConfirmation = true
-        } label: {
-            Label(
-                isAllSelected ? "Clear All Cache" : "Remove Selected",
-                systemImage: "trash"
-            )
+        Button(role: .destructive, action: requestRemoval) {
+            Label("Remove Selected", systemImage: "trash")
         }
         .disabled(selection.isEmpty)
     }
 
     private var restoreProgress: some View {
-        VStack(spacing: 20) {
-            ProgressView()
-                .scaleEffect(1.5)
-                .padding(.bottom, 10)
+        VStack(spacing: 16) {
+            if restoreTask != nil {
+                let progress = iconManager.restoreProgress
+                let name = total == 0 ? iconManager.restoringAppName : currentAppName
+                let count = total == 0 ? progress.total : total
+                let finished = total == 0 ? progress.current : completed
 
-            Text("Restoring icons...")
-                .font(.headline)
-
-            if let restoreError {
-                Text("Error: \(restoreError.localizedDescription)")
-                    .foregroundColor(.red)
-                    .padding()
-                    .multilineTextAlignment(.center)
+                Text("Restoring icons...").font(.headline)
+                if count > 0 {
+                    ProgressView(value: Double(finished), total: Double(count)) {
+                        Text(name).lineLimit(1).truncationMode(.middle)
+                    } currentValueLabel: {
+                        Text(verbatim: "\(finished) / \(count)").monospacedDigit()
+                    }
+                } else {
+                    ProgressView()
+                }
+                if stopRequested {
+                    Text("Please wait for the current operation to finish.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                Button("Cancel") {
+                    stopRequested = true
+                    restoreTask?.cancel()
+                }
+                .keyboardShortcut(.cancelAction)
+                .disabled(stopRequested)
+            } else {
+                if stopRequested {
+                    Text("Restore Canceled").font(.headline)
+                } else if restoreError != nil {
+                    Text("Icon Restoration Failed").font(.headline)
+                } else {
+                    Text("Restore Complete").font(.headline)
+                }
+                if let result = restoreResult {
+                    Text(result.summary).multilineTextAlignment(.center)
+                }
+                if let restoreError {
+                    ScrollView {
+                        Text(restoreError)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
+                    }
+                    .frame(height: 120)
+                }
+                Button("Done") { showingRestore = false }
+                    .keyboardShortcut(.defaultAction)
             }
-
-            Button("Cancel") {
-                isRestoring = false
-            }
-            .buttonStyle(.borderedProminent)
-            .padding(.top, 20)
         }
-        .padding(30)
-        .frame(width: 300, height: 200)
+        .padding(24)
+        .frame(width: 340)
     }
 
     private var deleteConfirmationTitle: String {
-        if isAllSelected {
+        guard let removal = pendingRemoval else { return "" }
+        if let appName = removal.appName {
+            return NSLocalizedString("Remove Application Cache", comment: "Cache confirmation") + " — " + appName
+        }
+        if removal.isAll {
             return String(
                 format: NSLocalizedString(
                     "Are you sure you want to clear all %lld cached applications?",
                     comment: "Clear all icon caches confirmation"
                 ),
-                items.count
+                removal.targets.count
             )
         }
         return String(
@@ -230,7 +295,7 @@ struct CachedIconsView: View {
                 "Are you sure you want to remove %lld selected cache item(s)?",
                 comment: "Remove selected icon cache entries confirmation"
             ),
-            selection.count
+            removal.targets.count
         )
     }
 
@@ -259,7 +324,9 @@ struct CachedIconsView: View {
                 appearanceConfiguration: configuration
             )
         }
-        .sorted { $0.timestamp > $1.timestamp }
+        .sorted {
+            $0.timestamp == $1.timestamp ? $0.appPath < $1.appPath : $0.timestamp > $1.timestamp
+        }
 
         let validPaths = Set(items.map(\.appPath))
         selection = Set(selection.filter { target in
@@ -273,95 +340,81 @@ struct CachedIconsView: View {
         })
     }
 
-    private func restoreAllIcons() {
-        Task {
-            isRestoring = true
-            restoreError = nil
-
+    private func startRestore(targets: Set<IconCacheSelectionTarget>? = nil) {
+        guard !isBusy, targets?.isEmpty != true else { return }
+        restoreResult = nil
+        restoreError = nil
+        currentAppName = ""
+        completed = 0
+        total = 0
+        stopRequested = false
+        showingRestore = true
+        restoreTask = Task { @MainActor in
+            defer {
+                restoreTask = nil
+                loadItems()
+            }
             do {
-                let result = try await iconManager.restoreAllCachedIcons()
-                isRestoring = false
-                if result.failed.isEmpty {
-                    showRestoreSuccess = true
+                let result: IconManager.RestoreResult
+                if let targets {
+                    result = await restoreSelected(targets)
                 } else {
-                    restoreError = RestoreError.someFailed(failed: result.failed)
+                    result = try await iconManager.restoreAllCachedIcons()
+                }
+                restoreResult = result
+                if !result.failed.isEmpty {
+                    restoreError = result.failed.prefix(5).map { name, error in
+                        "\(name): \(error.localizedDescription)"
+                    }.joined(separator: "\n")
                 }
             } catch {
-                restoreError = error
-                isRestoring = false
+                restoreError = error.localizedDescription
             }
         }
     }
 
-    private func restoreSelected() {
-        let targets = selection
-        guard !targets.isEmpty else { return }
-
-        Task {
-            isRestoring = true
-            restoreError = nil
-            var failed: [(String, Error)] = []
-            var restoredAny = false
-
-            for target in targets {
-                guard let item = items.first(where: { $0.appPath == target.appPath }) else {
-                    continue
-                }
-                do {
-                    switch target {
-                    case .application:
-                        if try await iconManager.restoreCachedIcon(
-                            for: try appItem(path: item.appPath, name: item.appName),
-                            refreshDock: false
-                        ) {
-                            restoredAny = true
-                        }
-                    case .appearance(_, let appearance):
-                        try await restore(item: item, appearance: appearance)
-                        restoredAny = true
-                    }
-                } catch {
-                    failed.append((item.appName, error))
-                }
+    private func restoreSelected(
+        _ selection: Set<IconCacheSelectionTarget>
+    ) async -> IconManager.RestoreResult {
+        let targets = IconAppearancePolicy.restoreTargets(
+            for: items.map(\.appPath),
+            selection: selection,
+            currentAppearance: SystemAppearanceMonitor.readAppearance()
+        )
+        let byPath = Dictionary(uniqueKeysWithValues: items.map { ($0.appPath, $0) })
+        total = targets.count
+        var result = IconManager.RestoreResult()
+        for target in targets {
+            guard !Task.isCancelled, let item = byPath[target.appPath] else { break }
+            currentAppName = item.appName
+            defer { completed += 1 }
+            guard FileManager.default.fileExists(atPath: item.appPath) else {
+                result.skippedNotInstalled += 1
+                continue
             }
-
-            if restoredAny {
-                _ = await DockRefreshService.refreshTwice()
-            }
-            isRestoring = false
-            if failed.isEmpty {
-                showRestoreSuccess = true
-            } else {
-                restoreError = RestoreError.someFailed(failed: failed)
-            }
-        }
-    }
-
-    private func restore(item: CachedIconDisplayItem, appearance: IconAppearance?) {
-        Task {
-            isRestoring = true
-            restoreError = nil
             do {
-                if let appearance {
+                switch target {
+                case .application:
+                    if try await iconManager.restoreCachedIcon(
+                        for: try appItem(path: item.appPath, name: item.appName),
+                        refreshDock: false
+                    ) {
+                        result.restored += 1
+                    } else {
+                        result.skippedNoEligibleIcon += 1
+                    }
+                case .appearance(_, let appearance):
                     try await restore(item: item, appearance: appearance)
-                } else {
-                    let restored = try await iconManager.restoreCachedIcon(
-                        for: try appItem(path: item.appPath, name: item.appName)
-                    )
-                    if !restored {
-                        throw RestoreError.iconFileNotFound(item.appName)
-                    }
+                    result.restored += 1
                 }
-                if appearance != nil {
-                    _ = await DockRefreshService.refreshTwice()
-                }
-                isRestoring = false
-                showRestoreSuccess = true
             } catch {
-                restoreError = error
-                isRestoring = false
+                result.failed.append((item.appName, error))
             }
         }
+        if result.restored > 0 {
+            _ = await DockRefreshService.refreshTwice()
+        }
+        return result
     }
 
     private func restore(
@@ -381,6 +434,7 @@ struct CachedIconsView: View {
             diagnosticsIconPath: iconURL.path
         )
         AppearanceIconStore.shared.markApplied(appearance, for: item.appPath)
+        IconCacheManager.shared.updateTimestamp(for: item.appPath)
     }
 
     private func appItem(path: String, name: String) throws -> AppItem {
@@ -397,44 +451,41 @@ struct CachedIconsView: View {
         )
     }
 
-    private func removeApplication(_ appPath: String) {
-        IconCacheManager.shared.removeCachedIcon(for: appPath)
-        AppearanceIconStore.shared.removeConfiguration(for: appPath)
-        selection = selection.filter { $0.appPath != appPath }
-        loadItems()
+    private func requestRemoval() {
+        guard !isBusy, !selection.isEmpty else { return }
+        pendingRemoval = CacheRemoval(targets: selection, isAll: isAllSelected, appName: nil)
     }
 
-    private func removeSelected() {
-        for target in selection {
+    private func remove(_ removal: CacheRemoval) {
+        guard !isBusy else { return }
+        let cache = IconCacheManager.shared
+        let appearances = AppearanceIconStore.shared
+        // Clear both stores in one pass only if the confirmed set still covers every row.
+        if removal.isAll,
+           cache.getAllCachedIcons().allSatisfy({ removal.targets.contains(.application($0.appPath)) }),
+           appearances.getAllConfigurations().allSatisfy({ removal.targets.contains(.application($0.appPath)) }) {
+            cache.clearCache()
+            appearances.clearAll()
+            loadItems()
+            return
+        }
+        for target in removal.targets {
             switch target {
             case .application(let appPath):
-                IconCacheManager.shared.removeCachedIcon(for: appPath)
-                AppearanceIconStore.shared.removeConfiguration(for: appPath)
+                cache.removeCachedIcon(for: appPath)
+                appearances.removeConfiguration(for: appPath)
             case .appearance(let appPath, let appearance):
-                AppearanceIconStore.shared.removeSlot(
-                    for: appPath,
-                    appearance: appearance
-                )
+                appearances.removeSlot(for: appPath, appearance: appearance)
             }
         }
-        selection.removeAll()
         loadItems()
-    }
-
-    private func clearCache() {
-        IconCacheManager.shared.clearCache()
-        AppearanceIconStore.shared.clearAll()
-        selection.removeAll()
-        items = []
     }
 }
 
 private struct CachedIconRow: View {
     let item: CachedIconDisplayItem
-    let appSelected: Bool
     let lightSelected: Bool
     let darkSelected: Bool
-    let onSelectApplication: () -> Void
     let onSelectAppearance: (IconAppearance) -> Void
     let onRestore: () -> Void
     let onRemove: () -> Void
@@ -452,33 +503,23 @@ private struct CachedIconRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Button(action: onSelectApplication) {
-                HStack(spacing: 12) {
-                    iconPreview(image: cachedImage, fallbackSystemImage: "app")
-                        .frame(width: 40, height: 40)
+            iconPreview(image: cachedImage, fallbackSystemImage: item.appPath.lowercased().hasSuffix(".app") ? "app" : "folder")
+                .frame(width: 40, height: 40)
+                .accessibilityHidden(true)
 
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(item.appName)
-                            .font(.headline)
-                            .lineLimit(1)
-                            .help(item.appName)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.appName)
+                    .font(.headline)
+                    .lineLimit(1)
+                    .help(item.appPath)
 
-                        Label(
-                            Self.dateFormatter.string(from: item.timestamp),
-                            systemImage: "clock"
-                        )
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
-                    }
-
-                    Spacer(minLength: 4)
-                }
-                .padding(5)
-                .background(selectionBackground(selected: appSelected))
-                .contentShape(Rectangle())
+                Label(Self.dateFormatter.string(from: item.timestamp), systemImage: "clock")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
             }
-            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 4)
 
             appearanceSlot(.light, image: lightImage, selected: lightSelected)
             appearanceSlot(.dark, image: darkImage, selected: darkSelected)
@@ -494,7 +535,11 @@ private struct CachedIconRow: View {
                 Label("Remove Application Cache", systemImage: "trash")
             }
         }
-        .task(id: item.id + String(item.timestamp.timeIntervalSinceReferenceDate)) {
+        .task(id: [item.cache?.iconFileName, item.appearanceConfiguration?.lightIconFileName,
+                   item.appearanceConfiguration?.darkIconFileName]) {
+            cachedImage = nil
+            lightImage = nil
+            darkImage = nil
             async let cached = loadImage(
                 item.cache.map {
                     IconCacheManager.cacheDirectory.appendingPathComponent($0.iconFileName)
@@ -502,7 +547,16 @@ private struct CachedIconRow: View {
             )
             async let light = loadImage(item.iconURL(for: .light))
             async let dark = loadImage(item.iconURL(for: .dark))
-            (cachedImage, lightImage, darkImage) = await (cached, light, dark)
+            let images = await (cached, light, dark)
+            guard !Task.isCancelled else { return }
+            (cachedImage, lightImage, darkImage) = images
+            if item.cache == nil {
+                let url = URL(fileURLWithPath: item.appPath)
+                let current = await AppIconCache.shared.displayIcon(
+                    for: url, isFolder: url.pathExtension.lowercased() != "app"
+                )
+                if !Task.isCancelled { cachedImage = current }
+            }
         }
     }
 
@@ -511,24 +565,31 @@ private struct CachedIconRow: View {
         image: NSImage?,
         selected: Bool
     ) -> some View {
-        Button {
+        let hasAssignment = item.appearanceConfiguration?.fileName(for: appearance) != nil
+        return Button {
             onSelectAppearance(appearance)
         } label: {
-            VStack(spacing: 2) {
-                iconPreview(image: image, fallbackSystemImage: appearance.systemImage)
-                    .frame(width: 32, height: 32)
-                Text(appearance.displayName)
-                    .font(.system(size: 9))
-                    .foregroundColor(.secondary)
-            }
-            .frame(width: 50, height: 50)
-            .background(selectionBackground(selected: selected))
-            .contentShape(Rectangle())
+            iconPreview(image: image, fallbackSystemImage: appearance.systemImage)
+                .frame(width: 32, height: 32)
+                .frame(width: 54, height: 40)
+                .background(selectionBackground(selected: selected))
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(image == nil)
+        .disabled(!hasAssignment)
+        .accessibilityLabel(Text(verbatim: item.appName + ", " + appearance.displayName))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .overlay(alignment: .topTrailing) {
+            if selected {
+                Image(systemName: "checkmark.circle.fill")
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(.white, Color.accentColor)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
         .help(
-            image == nil
+            !hasAssignment
                 ? String(
                     format: NSLocalizedString(
                         "No %@ icon assigned",
@@ -563,8 +624,6 @@ private struct CachedIconRow: View {
                     .foregroundColor(.secondary)
             }
         }
-        .background(Color.secondary.opacity(0.08))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 
     private func selectionBackground(selected: Bool) -> some View {

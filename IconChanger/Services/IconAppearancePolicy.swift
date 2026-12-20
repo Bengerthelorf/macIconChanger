@@ -32,6 +32,7 @@ struct AppearanceIconConfiguration: Codable, Identifiable, Equatable, Sendable {
     var darkIconFileName: String?
     var lastAppliedAppearance: IconAppearance?
     var updatedAt: Date
+    var appVersion: String?
 
     func fileName(for appearance: IconAppearance) -> String? {
         let candidate: String?
@@ -130,6 +131,22 @@ enum IconAppearancePolicy {
         })
     }
 
+    /// Both slots can be deleted together, but an app can display only one icon.
+    static func restoreTargets(
+        for paths: [String],
+        selection: Set<IconCacheSelectionTarget>,
+        currentAppearance: IconAppearance
+    ) -> [IconCacheSelectionTarget] {
+        paths.compactMap { path in
+            if selection.contains(.application(path)) { return .application(path) }
+            if selection.contains(.appearance(path, currentAppearance)) {
+                return .appearance(path, currentAppearance)
+            }
+            let other: IconAppearance = currentAppearance == .dark ? .light : .dark
+            return selection.contains(.appearance(path, other)) ? .appearance(path, other) : nil
+        }
+    }
+
     static func restoreChoice(
         configuration: AppearanceIconConfiguration?,
         normalIconAvailable: Bool,
@@ -167,15 +184,26 @@ enum CachedIconRestoreChoice: Equatable, Sendable {
 
 enum RestoreDefaultErrorPolicy {
     static func friendlyMessage(_ raw: String, appPath: String? = nil) -> String {
-        let lowered = raw.lowercased()
-        let denied = ["permission", "operation not permitted", "eperm", "eacces", "read-only", "read only", "resource fork"].contains(where: lowered.contains) || raw.contains("权限")
-        if appPath?.hasPrefix("/System/") == true && denied {
+        // Helper diagnostics include file names, which can themselves contain words
+        // such as "read-only" or "permission denied".
+        let detail = appPath.map { raw.replacingOccurrences(of: $0, with: "") } ?? raw
+        let lowered = detail.lowercased()
+        let readOnly = ["read-only", "read only", "erofs"].contains(where: lowered.contains)
+        let storageFailure = lowered.contains("resource fork")
+        let denied = [
+            "permission denied", "have permission", "have read permissions", "have write permissions",
+            "operation not permitted", "eperm", "eacces", "没有权限", "无权限", "沒有權限"
+        ].contains(where: lowered.contains)
+        // System/Volumes/Data also contains normal, writable user apps.
+        if let path = appPath, path.hasPrefix("/System/"), !path.hasPrefix("/System/Volumes/Data/"),
+           path.hasSuffix(".app"),
+           denied || readOnly || storageFailure || lowered.contains("outside an approved application directory") {
             return NSLocalizedString("macOS may restrict changes to this system app. If helper setup is ready, this app may not support custom icons on your macOS version.", comment: "System app modification restriction")
         }
-        if lowered.contains("read-only") || lowered.contains("read only") {
+        if readOnly {
             return NSLocalizedString("This app or folder is on a read-only disk or is protected by macOS. Choose a writable target for custom icons.", comment: "Read-only icon target")
         }
-        if lowered.contains("resource fork") {
+        if storageFailure {
             return NSLocalizedString("macOS could not store the custom icon. Check access to the app or folder, use a valid image, and make sure the disk supports custom icons.", comment: "Custom icon storage failure")
         }
         if denied {

@@ -17,179 +17,105 @@ struct ContentView: View {
     @State private var showManualModeAlert = false
     @State private var hasPresentedManualModeAlert = false
     @State private var showPermissionRepairError = false
+    @State private var isInstallingHelper = false
+    @State private var helperInstallError: String?
 
     var body: some View {
         Group {
             switch setupMonitor.health {
             case .checking:
-                VStack {
-                    Text("Checking Setup...")
-                        .font(.title)
-                    ProgressView().padding()
-                }
+                ProgressView("Checking Setup...")
+                    .controlSize(.large)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             case .needsFolderPermission:
-                 VStack {
-                     Text("We Need Access to /Applications")
-                         .font(.largeTitle.bold())
-                         .padding()
-                     VStack(alignment: .leading) {
-                         Text("1. A dialog will appear requesting access to /Applications")
-                         Text("2. Please choose /Applications and click OK")
-                         Text("3. If no dialog appears, you might need to grant access manually in System Settings > Privacy & Security > Files and Folders")
-                     }
-                     .multilineTextAlignment(.leading)
-                     .padding(.bottom)
-
-                     Button("Request / Check Access") {
-                         folderPermission.add()
-                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                              checkFullSetup()
-                         }
-                     }
-                     .padding()
-                 }
+                setupPage("We Need Access to /Applications", symbol: "folder.badge.gearshape") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("1. A dialog will appear requesting access to /Applications")
+                        Text("2. Please choose /Applications and click OK")
+                        Text("3. If no dialog appears, you might need to grant access manually in System Settings > Privacy & Security > Files and Folders")
+                    }
+                    .multilineTextAlignment(.leading)
+                } actions: {
+                    Button("Request / Check Access") {
+                        folderPermission.add()
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
 
             case .missingHelperFiles:
-                 VStack {
-                     Image(systemName: "exclamationmark.triangle.fill")
-                         .resizable().scaledToFit().frame(width: 40, height: 40).foregroundColor(.orange)
-                         .padding(.bottom)
-                     Text("Finish Setup")
-                         .font(.title2.bold())
-                     Text("Install IconChanger's helper to enable icon changes. macOS will ask for administrator approval.")
-                         .multilineTextAlignment(.center)
-                         .foregroundColor(.secondary)
-                         .padding()
-                      Button("Install Helper Files") {
-                           repairHelperFiles()
-                      }
-                      .padding(.top)
-                 }
-                 .padding()
+                setupPage("Finish Setup", symbol: "wrench.and.screwdriver") {
+                    Text("Install IconChanger's helper to enable icon changes. macOS will ask for administrator approval.")
+                } actions: {
+                    helperInstallationAction {
+                        Text("Install Helper Files")
+                    }
+                }
 
             case .outdatedHelperFiles:
-                 VStack(spacing: 15) {
-                     Image(systemName: "exclamationmark.shield.fill")
-                         .resizable().scaledToFit().frame(width: 40, height: 40).foregroundColor(.orange)
-                         .padding(.bottom, 5)
-                     Text("Helper Update Required")
-                         .font(.title2.bold())
-                     Text("The installed privileged helper does not match this version of IconChanger. Repair it before changing or restoring icons.")
-                         .multilineTextAlignment(.center)
-                         .foregroundColor(.secondary)
-                         .padding(.horizontal)
-                     Button {
-                         repairHelperFiles()
-                     } label: {
-                         Label("Repair Helper Files", systemImage: "wrench.and.screwdriver.fill")
-                     }
-                     .controlSize(.large)
-                     .padding(.top)
-                 }
-                 .padding()
+                setupPage("Helper Update Required", symbol: "exclamationmark.shield", tint: .orange) {
+                    Text("The installed privileged helper does not match this version of IconChanger. Repair it before changing or restoring icons.")
+                } actions: {
+                    helperInstallationAction {
+                        Label("Repair Helper Files", systemImage: "wrench.and.screwdriver.fill")
+                    }
+                }
 
             case .needsLegacyPermissionCleanup:
-                 VStack(spacing: 15) {
-                     Image(systemName: "exclamationmark.shield.fill")
-                         .resizable()
-                         .scaledToFit()
-                         .frame(width: 40, height: 40)
-                         .foregroundColor(.orange)
-                         .padding(.bottom, 5)
-                     Text("Permission Cleanup Required")
-                         .font(.title2.bold())
-                     Text("An older IconChanger version left an administrator rule pointing to a user-writable helper. Repair permissions to remove only that legacy rule and keep the current protected helper.")
-                         .multilineTextAlignment(.center)
-                         .foregroundColor(.secondary)
-                         .padding(.horizontal)
-
-                     if isConfiguring {
-                         ProgressView("Cleaning Up...")
-                             .padding(.top)
-                     } else {
-                         Button {
-                             configurePermissions()
-                         } label: {
-                             Label("Repair Permissions", systemImage: "wrench.and.screwdriver.fill")
-                         }
-                         .controlSize(.large)
-                         .padding(.top)
-                     }
-
-                     if let configError {
-                         Text(configError)
-                             .foregroundColor(.red)
-                             .font(.caption)
-                             .multilineTextAlignment(.center)
-                             .padding(.horizontal)
-                     }
-                 }
-                 .padding()
+                setupPage("Permission Cleanup Required", symbol: "exclamationmark.shield", tint: .orange) {
+                    Text("An older IconChanger version left an administrator rule pointing to a user-writable helper. Repair permissions to remove only that legacy rule and keep the current protected helper.")
+                } actions: {
+                    if isConfiguring {
+                        ProgressView("Cleaning Up...")
+                    } else {
+                        Button {
+                            configurePermissions()
+                        } label: {
+                            Label("Repair Permissions", systemImage: "wrench.and.screwdriver.fill")
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                    if let configError {
+                        setupFailure(configError)
+                    }
+                }
 
             case .needsAppManagementPermission:
-                 VStack(spacing: 15) {
-                      Image(systemName: "app.badge.checkmark")
-                          .resizable().scaledToFit().frame(width: 40, height: 40).foregroundColor(.orange)
-                          .padding(.bottom, 5)
-                     Text("App Management Permission")
-                         .font(.title2.bold())
-                     Text("IconChanger needs App Management permission to modify app icons.\nPlease enable it in System Settings, then come back and click the button below.")
-                          .multilineTextAlignment(.center)
-                          .foregroundColor(.secondary)
-                         .padding(.horizontal)
+                setupPage("App Management Permission", symbol: "lock.shield") {
+                    Text("IconChanger needs App Management permission to modify app icons.\nPlease enable it in System Settings, then come back and click the button below.")
+                } actions: {
+                    Button {
+                        iconManager.requestAppManagementPermission { granted in
+                            if granted { checkFullSetup() }
+                        }
+                    } label: {
+                        Label("Request Permission", systemImage: "lock.open.fill")
+                    }
+                    .buttonStyle(.borderedProminent)
 
-                     Button {
-                         iconManager.requestAppManagementPermission { granted in
-                             if granted {
-                                 checkFullSetup()
-                             }
-                         }
-                     } label: {
-                         Label("Request Permission", systemImage: "lock.open.fill")
-                     }
-                     .controlSize(.large)
-                     .padding(.top, 5)
+                    Button {
+                        NSWorkspace.shared.openLocationService(for: .appManagement)
+                    } label: {
+                        Label("Open System Settings", systemImage: "gear")
+                    }
 
-                     Button {
-                         NSWorkspace.shared.openLocationService(for: .appManagement)
-                     } label: {
-                         Label("Open System Settings", systemImage: "gear")
-                     }
-                     .controlSize(.large)
-
-                     Button {
-                         checkFullSetup()
-                     } label: {
-                         Label("I've Enabled It", systemImage: "checkmark.circle")
-                     }
-                     .controlSize(.large)
-                 }
-                 .padding()
+                    Button {
+                        checkFullSetup()
+                    } label: {
+                        Label("I've Enabled It", systemImage: "checkmark.circle")
+                    }
+                }
 
             case .ready, .manualMode:
                 IconList()
 
             case .error(let errorMessage):
-                 VStack {
-                     Image(systemName: "exclamationmark.triangle.fill")
-                         .resizable()
-                         .scaledToFit()
-                         .frame(width: 50, height: 50)
-                         .foregroundColor(.red)
-                     Text("Setup Error")
-                         .font(.largeTitle.bold())
-                         .padding(.bottom, 5)
-                     Text(errorMessage)
-                         .foregroundColor(.secondary)
-                         .multilineTextAlignment(.center)
-                         .padding(.horizontal)
-                     Button("Retry") {
-                         checkFullSetup()
-                     }
-                     .controlSize(.large)
-                     .padding(.top)
-                 }
+                setupPage("Setup Error", symbol: "exclamationmark.triangle", tint: .red) {
+                    Text(errorMessage).textSelection(.enabled)
+                } actions: {
+                    Button("Retry") { checkFullSetup() }
+                        .buttonStyle(.borderedProminent)
+                }
             }
         }
         .onAppear {
@@ -206,10 +132,11 @@ struct ContentView: View {
         }
          .onChange(of: iconManager.needsSetupCheck) { needsCheck in
               if needsCheck {
-                   let previousState = setupMonitor.health
-                   SetupMonitor.shared.check { newState in
-                       if case .ready = previousState, case .ready = newState {
+                   setupMonitor.check { newState in
+                       if newState == .ready {
                            showSetupOKAlert = true
+                       } else {
+                           presentManualModeAlertIfNeeded(newState, userRequested: true)
                        }
                        iconManager.needsSetupCheck = false
                    }
@@ -259,18 +186,87 @@ struct ContentView: View {
         }
     }
 
-    private func presentManualModeAlertIfNeeded(_ health: SetupHealth) {
-        if case .manualMode = health, !hasPresentedManualModeAlert {
+    private func presentManualModeAlertIfNeeded(_ health: SetupHealth, userRequested: Bool = false) {
+        if health == .manualMode && (userRequested || !hasPresentedManualModeAlert) {
             hasPresentedManualModeAlert = true
             showManualModeAlert = true
         }
     }
 
+    private func setupPage<Details: View, Actions: View>(
+        _ title: LocalizedStringKey,
+        symbol: String,
+        tint: Color = .accentColor,
+        @ViewBuilder details: () -> Details,
+        @ViewBuilder actions: () -> Actions
+    ) -> some View {
+        let description = details()
+        let controls = actions()
+        return GeometryReader { geometry in
+            ScrollView {
+                VStack(spacing: 16) {
+                    Image(systemName: symbol)
+                        .font(.system(size: 44))
+                        .symbolRenderingMode(.hierarchical)
+                        .foregroundStyle(tint)
+                        .accessibilityHidden(true)
+                    Text(title)
+                        .font(.title2.bold())
+                        .accessibilityAddTraits(.isHeader)
+                    description
+                        .foregroundStyle(.secondary)
+                        .lineSpacing(2)
+                    VStack(spacing: 10) {
+                        controls
+                    }
+                    .controlSize(.large)
+                    .padding(.top, 4)
+                }
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 460)
+                .padding(24)
+                .frame(maxWidth: .infinity, minHeight: geometry.size.height)
+            }
+        }
+    }
+
+    private func setupFailure(_ message: String) -> some View {
+        Text(message)
+            .font(.callout)
+            .foregroundStyle(.red)
+            .textSelection(.enabled)
+    }
+
+    @ViewBuilder
+    private func helperInstallationAction<Label: View>(@ViewBuilder label: () -> Label) -> some View {
+        if isInstallingHelper {
+            ProgressView("Installing helper files…")
+        } else {
+            Button(action: repairHelperFiles, label: label)
+                .buttonStyle(.borderedProminent)
+            if let helperInstallError {
+                setupFailure(helperInstallError)
+            }
+        }
+    }
+
     private func repairHelperFiles() {
+        guard !isInstallingHelper else { return }
+        isInstallingHelper = true
+        helperInstallError = nil
         DispatchQueue.global(qos: .userInitiated).async {
-            iconManager.ensureHelperFilesCopied()
-            DispatchQueue.main.async {
-                checkFullSetup()
+            do {
+                try iconManager.ensureHelperFilesCopied()
+                DispatchQueue.main.async {
+                    isInstallingHelper = false
+                    checkFullSetup()
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    isInstallingHelper = false
+                    helperInstallError = error.localizedDescription
+                }
             }
         }
     }

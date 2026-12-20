@@ -5,6 +5,28 @@
 
 import Foundation
 
+enum HelperInstallationError: LocalizedError {
+    case missingResources
+    case cancelled
+    case failed
+
+    static func failure(stderr: String) -> Self {
+        // AppleScript reports error -128 even if the message is localized.
+        stderr.contains("(-128)") || stderr.contains("User canceled") ? .cancelled : .failed
+    }
+
+    var errorDescription: String? {
+        switch self {
+        case .missingResources:
+            return NSLocalizedString("This copy of IconChanger is missing required helper files. Reinstall IconChanger and try again.", comment: "Missing bundled helper")
+        case .cancelled:
+            return NSLocalizedString("Setup was canceled.", comment: "User canceled admin dialog")
+        case .failed:
+            return NSLocalizedString("IconChanger could not install the helper. Try again or ask your administrator for help.", comment: "Helper installation error")
+        }
+    }
+}
+
 enum SetupHealth: Equatable {
     case checking
     case ready
