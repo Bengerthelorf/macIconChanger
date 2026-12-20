@@ -24,23 +24,6 @@ IconChanger menggunakan beberapa langkah keamanan untuk melindungi pipeline help
 - **Aturan sudoers terbatas** — Entri sudoers hanya memberikan akses tanpa kata sandi ke skrip helper tertentu, bukan perintah sembarang.
 - **Pencatatan audit** — Semua operasi ikon dicatat dengan stempel waktu untuk ketertelusuran.
 
-## Pengaturan Manual
-
-Jika pengaturan otomatis gagal, Anda dapat mengonfigurasinya secara manual:
-
-1. Buka Terminal.
-2. Jalankan:
-
-```bash
-sudo visudo -f /etc/sudoers.d/iconchanger
-```
-
-3. Tambahkan baris berikut:
-
-```
-ALL ALL=(ALL) NOPASSWD: /usr/local/lib/iconchanger/helper.sh
-```
-
 ## Memverifikasi Pengaturan
 
 Setelah pengaturan, aplikasi seharusnya menampilkan daftar aplikasi di sidebar. Jika Anda melihat permintaan pengaturan lagi, konfigurasi mungkin belum diterapkan dengan benar.

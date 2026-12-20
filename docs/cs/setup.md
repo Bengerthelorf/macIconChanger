@@ -24,23 +24,6 @@ IconChanger používá několik bezpečnostních opatření k ochraně pomocnéh
 - **Omezené pravidlo sudoers** — Záznam sudoers uděluje přístup bez hesla pouze ke konkrétnímu pomocnému skriptu, nikoli k libovolným příkazům.
 - **Auditní protokol** — Všechny operace s ikonami jsou zaznamenány s časovými razítky pro sledovatelnost.
 
-## Ruční nastavení
-
-Pokud automatické nastavení selže, můžete ho provést ručně:
-
-1. Otevřete Terminal.
-2. Spusťte:
-
-```bash
-sudo visudo -f /etc/sudoers.d/iconchanger
-```
-
-3. Přidejte následující řádek:
-
-```
-ALL ALL=(ALL) NOPASSWD: /usr/local/lib/iconchanger/helper.sh
-```
-
 ## Ověření nastavení
 
 Po nastavení by aplikace měla zobrazit seznam aplikací v postranním panelu. Pokud se znovu zobrazí výzva k nastavení, konfigurace pravděpodobně nebyla správně aplikována.

@@ -24,23 +24,6 @@ IconChanger gebruikt meerdere beveiligingsmaatregelen om de hulppipeline te besc
 - **Afgebakende sudoers-regel** — De sudoers-vermelding verleent alleen wachtwoordloze toegang tot het specifieke hulpscript, niet tot willekeurige commando's.
 - **Auditlogboek** — Alle pictogramoperaties worden geregistreerd met tijdstempels voor traceerbaarheid.
 
-## Handmatige configuratie
-
-Als de automatische configuratie mislukt, kun je het handmatig instellen:
-
-1. Open Terminal.
-2. Voer uit:
-
-```bash
-sudo visudo -f /etc/sudoers.d/iconchanger
-```
-
-3. Voeg de volgende regel toe:
-
-```
-ALL ALL=(ALL) NOPASSWD: /usr/local/lib/iconchanger/helper.sh
-```
-
 ## Configuratie verifiëren
 
 Na de configuratie zou de app de lijst met apps in de zijbalk moeten tonen. Als je het configuratiescherm opnieuw ziet, is de configuratie mogelijk niet correct toegepast.

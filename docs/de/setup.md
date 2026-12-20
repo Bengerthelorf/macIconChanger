@@ -24,23 +24,6 @@ IconChanger verwendet mehrere Sicherheitsmaßnahmen zum Schutz der Hilfspipeline
 - **Eingeschränkte sudoers-Regel** — Der sudoers-Eintrag gewährt nur passwortlosen Zugriff auf das spezifische Hilfsskript, nicht auf beliebige Befehle.
 - **Audit-Protokollierung** — Alle Symboloperationen werden mit Zeitstempeln für die Nachverfolgbarkeit protokolliert.
 
-## Manuelle Einrichtung
-
-Falls die automatische Einrichtung fehlschlägt, können Sie die Konfiguration manuell vornehmen:
-
-1. Öffnen Sie das Terminal.
-2. Führen Sie folgenden Befehl aus:
-
-```bash
-sudo visudo -f /etc/sudoers.d/iconchanger
-```
-
-3. Fügen Sie die folgende Zeile hinzu:
-
-```
-ALL ALL=(ALL) NOPASSWD: /usr/local/lib/iconchanger/helper.sh
-```
-
 ## Einrichtung überprüfen
 
 Nach der Einrichtung sollte die App die Anwendungsliste in der Seitenleiste anzeigen. Wenn Sie erneut zur Einrichtung aufgefordert werden, wurde die Konfiguration möglicherweise nicht korrekt angewendet.

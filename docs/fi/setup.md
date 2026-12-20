@@ -24,23 +24,6 @@ IconChanger käyttää useita turvatoimia apuputken suojaamiseksi:
 - **Rajattu sudoers-sääntö** — Sudoers-merkintä myöntää salasanattoman pääsyn vain tiettyyn apuskriptiin, ei mielivaltaisiin komentoihin.
 - **Tarkastusloki** — Kaikki kuvakeoperaatiot kirjataan aikaleimoilla jäljitettävyyttä varten.
 
-## Manuaalinen määritys
-
-Jos automaattinen määritys epäonnistuu, voit tehdä sen manuaalisesti:
-
-1. Avaa Pääte.
-2. Suorita:
-
-```bash
-sudo visudo -f /etc/sudoers.d/iconchanger
-```
-
-3. Lisää seuraava rivi:
-
-```
-ALL ALL=(ALL) NOPASSWD: /usr/local/lib/iconchanger/helper.sh
-```
-
 ## Määrityksen tarkistaminen
 
 Määrityksen jälkeen sovelluksen pitäisi näyttää sovellusluettelo sivupalkissa. Jos näet määrityskehotteen uudelleen, asetuksia ei ehkä ole otettu käyttöön oikein.

@@ -24,23 +24,6 @@ IconChanger använder flera säkerhetsåtgärder för att skydda hjälppipelinen
 - **Avgränsad sudoers-regel** — Sudoers-posten ger bara lösenordsfri åtkomst till det specifika hjälpskriptet, inte godtyckliga kommandon.
 - **Granskningsloggning** — Alla ikonoperationer loggas med tidsstämplar för spårbarhet.
 
-## Manuell konfiguration
-
-Om den automatiska konfigurationen misslyckas kan du konfigurera det manuellt:
-
-1. Öppna Terminal.
-2. Kör:
-
-```bash
-sudo visudo -f /etc/sudoers.d/iconchanger
-```
-
-3. Lägg till följande rad:
-
-```
-ALL ALL=(ALL) NOPASSWD: /usr/local/lib/iconchanger/helper.sh
-```
-
 ## Verifiera konfigurationen
 
 Efter konfigurationen bör appen visa applistan i sidofältet. Om du ser konfigurationsprompten igen kan det vara så att inställningarna inte tillämpades korrekt.

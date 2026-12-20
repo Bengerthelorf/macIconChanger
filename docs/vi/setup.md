@@ -24,23 +24,6 @@ IconChanger sử dụng nhiều biện pháp bảo mật để bảo vệ đư�
 - **Quy tắc sudoers giới hạn** — Mục sudoers chỉ cấp quyền truy cập không cần mật khẩu cho tập lệnh trợ giúp cụ thể, không phải các lệnh tùy ý.
 - **Nhật ký kiểm toán** — Tất cả các thao tác biểu tượng được ghi lại kèm dấu thời gian để truy vết.
 
-## Thiết lập thủ công
-
-Nếu thiết lập tự động thất bại, bạn có thể cấu hình thủ công:
-
-1. Mở Terminal.
-2. Chạy lệnh:
-
-```bash
-sudo visudo -f /etc/sudoers.d/iconchanger
-```
-
-3. Thêm dòng sau:
-
-```
-ALL ALL=(ALL) NOPASSWD: /usr/local/lib/iconchanger/helper.sh
-```
-
 ## Xác minh thiết lập
 
 Sau khi thiết lập, ứng dụng sẽ hiển thị danh sách ứng dụng ở thanh bên. Nếu bạn vẫn thấy màn hình thiết lập, cấu hình có thể chưa được áp dụng đúng.

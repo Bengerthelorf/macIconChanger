@@ -4,6 +4,12 @@ set -euo pipefail
 HELPER_UNDER_TEST="${1:-IconChanger/Resources/helper.sh}"
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
+if grep -E 'ALL[[:space:]]+ALL=.*NOPASSWD:.*iconchanger/helper\.sh' \
+    "$REPO_ROOT"/docs/{,*/}setup.md; then
+    echo "FAIL: setup guides must not grant helper access to every user" >&2
+    exit 1
+fi
+
 case "$HELPER_UNDER_TEST" in
     /*) ;;
     *) HELPER_UNDER_TEST="$REPO_ROOT/$HELPER_UNDER_TEST" ;;

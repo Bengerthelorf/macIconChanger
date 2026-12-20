@@ -24,23 +24,6 @@ IconChanger bruger flere sikkerhedsforanstaltninger til at beskytte hjælpepipel
 - **Afgrænset sudoers-regel** — Sudoers-posten giver kun adgangskode-fri adgang til det specifikke hjælpescript, ikke vilkårlige kommandoer.
 - **Revisionslogning** — Alle ikonoperationer logges med tidsstempler for sporbarhed.
 
-## Manuel opsætning
-
-Hvis den automatiske opsætning fejler, kan du konfigurere det manuelt:
-
-1. Åbn Terminal.
-2. Kør:
-
-```bash
-sudo visudo -f /etc/sudoers.d/iconchanger
-```
-
-3. Tilføj følgende linje:
-
-```
-ALL ALL=(ALL) NOPASSWD: /usr/local/lib/iconchanger/helper.sh
-```
-
 ## Bekræft opsætningen
 
 Efter opsætningen bør appen vise applikationslisten i sidebjælken. Hvis du ser opsætningsprompten igen, er konfigurationen muligvis ikke blevet anvendt korrekt.

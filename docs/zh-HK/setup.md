@@ -24,23 +24,6 @@ IconChanger 採用多項安全措施來保護輔助管道：
 - **受限的 sudoers 規則** — sudoers 條目僅授予對特定輔助腳本的免密碼存取權限，而非任意命令。
 - **審計日誌** — 所有圖示操作均帶有時間戳記錄，便於追溯。
 
-## 手動設定
-
-如果自動設定失敗，可以手動設定：
-
-1. 打開終端。
-2. 運行：
-
-```bash
-sudo visudo -f /etc/sudoers.d/iconchanger
-```
-
-3. 加入以下內容：
-
-```
-ALL ALL=(ALL) NOPASSWD: /usr/local/lib/iconchanger/helper.sh
-```
-
 ## 驗證設定
 
 設定完成後，應用程式應該在側邊欄顯示應用程式列表。如果仍然看到設定提示，說明設定可能未正確應用。

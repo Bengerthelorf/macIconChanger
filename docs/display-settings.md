@@ -15,6 +15,10 @@ Choose between **System**, **Light**, or **Dark** mode. The system option follow
 
 Toggle **Show Custom Icon Badge** to display a green checkmark on apps in the sidebar that have custom icons applied.
 
+### Icon Size
+
+Move the **Icon Size** slider to resize the grid in search results, local icons, favorites, and history. The default is 96 points and the range is 64–192 points. Resizing keeps your current results and uses no additional search requests.
+
 ## Dock Preview
 
 The Dock Preview shows a live preview of how your customized icons look in the macOS Dock.
@@ -23,6 +27,7 @@ The Dock Preview shows a live preview of how your customized icons look in the m
 
 - **Only When Dock Filter** — shows the Dock Preview only when you filter by Dock apps
 - **Always** — always shows the Dock Preview at the top of the detail area
+- **Never** — hides the preview even when filtering by Dock apps
 
 ### Wallpaper Background
 

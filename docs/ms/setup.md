@@ -24,23 +24,6 @@ IconChanger menggunakan beberapa langkah keselamatan untuk melindungi saluran pa
 - **Peraturan sudoers terhad** — Entri sudoers hanya memberikan akses tanpa kata laluan kepada skrip pembantu tertentu, bukan arahan sewenang-wenangnya.
 - **Log audit** — Semua operasi ikon direkodkan dengan cap masa untuk kebolehkesanan.
 
-## Persediaan Manual
-
-Jika persediaan automatik gagal, anda boleh mengkonfigurasinya secara manual:
-
-1. Buka Terminal.
-2. Jalankan:
-
-```bash
-sudo visudo -f /etc/sudoers.d/iconchanger
-```
-
-3. Tambahkan baris berikut:
-
-```
-ALL ALL=(ALL) NOPASSWD: /usr/local/lib/iconchanger/helper.sh
-```
-
 ## Mengesahkan Persediaan
 
 Selepas persediaan, aplikasi sepatutnya menunjukkan senarai aplikasi di bar sisi. Jika anda melihat permintaan persediaan semula, konfigurasi mungkin tidak digunakan dengan betul.

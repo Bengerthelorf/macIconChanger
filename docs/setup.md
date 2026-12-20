@@ -5,15 +5,19 @@ order: 2
 ---
 
 
-IconChanger needs administrator privileges to change application icons. On first launch, the app offers to set this up automatically.
+IconChanger uses a helper to change application icons. You need administrator approval to install it.
 
-## Automatic Setup (Recommended)
+## First launch
 
-1. Launch IconChanger.
-2. Click the **Setup** button when prompted.
-3. Enter your administrator password.
+1. If prompted, grant access to the Applications folder.
+2. On the **Finish Setup** screen, choose **Install Helper Files**. Approve the macOS prompt. If you cancel, you can retry on the same screen.
+3. If macOS requests App Management access, enable it for IconChanger in System Settings under Privacy & Security. Return to IconChanger and check again.
 
-The app will install a helper script to `/usr/local/lib/iconchanger/` (owned by `root:wheel`) and configure a scoped sudoers rule so it can run without a password prompt each time.
+## Manual changes and automation
+
+If background automation is paused, choose **Continue in Manual Mode** to change icons with administrator approval as needed. Scheduled restores, restores after updates and automatic appearance changes stay paused.
+
+Choose **Repair Permissions** to enable automation. IconChanger checks whether the current user can run the installed helper without a password. On managed Macs, ask your administrator before installing a compatibility rule. If IconChanger reports an unrecognized legacy rule, have the administrator review it before retrying.
 
 ## Security
 
@@ -38,34 +42,12 @@ timings. The file is owner-only (`0600`), rotates at 5 MiB, and retains three
 archives. Developer Mode and **Enable Diagnostics Log** must both remain
 enabled for diagnostics to be written.
 
-## Manual Setup
-
-If automatic setup fails, you can configure it manually:
-
-1. Open Terminal.
-2. Run:
-
-```bash
-sudo visudo -f /etc/sudoers.d/iconchanger
-```
-
-3. Add the following line:
-
-```
-ALL ALL=(ALL) NOPASSWD: /usr/local/lib/iconchanger/helper.sh
-```
-
 ## Verifying Setup
 
-After setup, the app should show the application list in the sidebar. If you see the setup prompt again, the configuration may not have been applied correctly.
-
-You can verify the setup from the menu bar: click the **...** menu and select **Check Setup Status**.
+Open the **⋯** menu in the toolbar and select **Check Setup Status**. You can browse the app list in both manual mode and fully configured mode.
 
 ## Limitations
 
-Applications protected by macOS System Integrity Protection (SIP) cannot have their icons changed. This is a macOS restriction and cannot be bypassed.
+macOS may prevent changes to apps in `/System/Applications/` or on read-only volumes. If setup is ready and other apps work, repeating the permission repair is unlikely to help.
 
-Common SIP-protected apps include:
-- Finder
-- Safari (on some macOS versions)
-- Other system applications in `/System/Applications/`
+If Finder shows your custom icon but the Dock icon changes back when the app opens, check the app’s own icon settings. Apps such as Arc can select their own Dock icon at launch. IconChanger cannot enforce a Dock icon while the app is running.

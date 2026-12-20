@@ -24,23 +24,6 @@ IconChanger utilizeaza mai multe masuri de securitate pentru a proteja pipeline-
 - **Regula sudoers delimitata** — Intrarea sudoers acorda acces fara parola doar scriptului ajutator specific, nu comenzilor arbitrare.
 - **Jurnal de audit** — Toate operatiunile cu pictograme sunt inregistrate cu marcaje de timp pentru trasabilitate.
 
-## Configurare manuala
-
-Daca configurarea automata esueaza, poti realiza configurarea manual:
-
-1. Deschide Terminal.
-2. Ruleaza:
-
-```bash
-sudo visudo -f /etc/sudoers.d/iconchanger
-```
-
-3. Adauga urmatoarea linie:
-
-```
-ALL ALL=(ALL) NOPASSWD: /usr/local/lib/iconchanger/helper.sh
-```
-
 ## Verificarea configurarii
 
 Dupa configurare, aplicatia ar trebui sa afiseze lista de aplicatii in bara laterala. Daca vezi din nou ecranul de configurare, este posibil ca setarile sa nu fi fost aplicate corect.

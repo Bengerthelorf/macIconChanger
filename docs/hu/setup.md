@@ -24,23 +24,6 @@ Az IconChanger több biztonsági intézkedést alkalmaz a segédfolyamat védelm
 - **Korlátozott sudoers szabály** — A sudoers bejegyzés csak a meghatározott segédszkripthez ad jelszó nélküli hozzáférést, nem tetszőleges parancsokhoz.
 - **Auditnapló** — Minden ikonművelet időbélyeggel kerül naplózásra a nyomon követhetőség érdekében.
 
-## Kézi beállítás
-
-Ha az automatikus beállítás sikertelen, kézzel is konfigurálhatod:
-
-1. Nyisd meg a Terminal alkalmazást.
-2. Futtasd a következő parancsot:
-
-```bash
-sudo visudo -f /etc/sudoers.d/iconchanger
-```
-
-3. Add hozzá a következő sort:
-
-```
-ALL ALL=(ALL) NOPASSWD: /usr/local/lib/iconchanger/helper.sh
-```
-
 ## Beállítás ellenőrzése
 
 A beállítás után az alkalmazásnak meg kell jelenítenie az alkalmazáslistát az oldalsávban. Ha újra megjelenik a beállítási képernyő, a konfiguráció nem lett megfelelően alkalmazva.

@@ -24,23 +24,6 @@ IconChanger, yardımcı boru hattını korumak için çeşitli güvenlik önleml
 - **Kapsamlı sudoers kuralı** — Sudoers girişi yalnızca belirli yardımcı betiğe parolasız erişim verir, rastgele komutlara değil.
 - **Denetim günlüğü** — Tüm simge işlemleri izlenebilirlik için zaman damgalarıyla kaydedilir.
 
-## Manuel Kurulum
-
-Otomatik kurulum başarısız olursa, manuel olarak yapılandırabilirsiniz:
-
-1. Terminal uygulamasını açın.
-2. Şu komutu çalıştırın:
-
-```bash
-sudo visudo -f /etc/sudoers.d/iconchanger
-```
-
-3. Aşağıdaki satırı ekleyin:
-
-```
-ALL ALL=(ALL) NOPASSWD: /usr/local/lib/iconchanger/helper.sh
-```
-
 ## Kurulumu Doğrulama
 
 Kurulumdan sonra uygulama, kenar çubuğunda uygulama listesini göstermelidir. Kurulum istemini tekrar görüyorsanız, yapılandırma doğru şekilde uygulanmamış olabilir.

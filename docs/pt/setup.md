@@ -24,23 +24,6 @@ O IconChanger utiliza diversas medidas de seguranca para proteger o pipeline aux
 - **Regra sudoers delimitada** — A entrada sudoers concede acesso sem senha apenas ao script auxiliar especifico, nao a comandos arbitrarios.
 - **Registro de auditoria** — Todas as operacoes de icones sao registradas com carimbos de data/hora para rastreabilidade.
 
-## Configuracao Manual
-
-Se a configuracao automatica falhar, voce pode configura-la manualmente:
-
-1. Abra o Terminal.
-2. Execute:
-
-```bash
-sudo visudo -f /etc/sudoers.d/iconchanger
-```
-
-3. Adicione a seguinte linha:
-
-```
-ALL ALL=(ALL) NOPASSWD: /usr/local/lib/iconchanger/helper.sh
-```
-
 ## Verificando a Configuracao
 
 Apos a configuracao, o app deve exibir a lista de aplicativos na barra lateral. Se voce vir o prompt de configuracao novamente, a configuracao pode nao ter sido aplicada corretamente.
