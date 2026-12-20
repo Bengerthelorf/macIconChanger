@@ -6,36 +6,86 @@
 import SwiftUI
 
 struct SetAliasNameView: View {
-    let raw: String
-    let lastText: String
-    @State var text = ""
+    private let raw: String?
+    private let lastText: String
+    @State private var entry: AliasName
+    @State private var duplicate = false
+    @FocusState private var focusedField: Field?
+    @Environment(\.dismiss) private var dismiss
 
-    @Environment(\.presentationMode) var presentationMode
+    private enum Field { case app, alias }
+
+    init(raw: String? = nil, lastText: String = "") {
+        self.raw = raw
+        self.lastText = lastText
+        _entry = State(initialValue: AliasName(appName: raw ?? "", aliasName: lastText))
+    }
+
+    private var canSave: Bool {
+        !duplicate
+            && !entry.appName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !entry.aliasName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     var body: some View {
-        VStack {
-            TextField(raw, text: $text)
-                    .frame(width: 350)
-                    .padding()
+        VStack(alignment: .leading, spacing: 16) {
+            Text(raw == nil ? "Add Alias" : "Set Alias Name").font(.headline)
+            Form {
+                if let raw {
+                    LabeledContent("App Name") {
+                        Text(raw).lineLimit(1).truncationMode(.middle).help(raw)
+                    }
+                } else {
+                    TextField("App Name", text: $entry.appName)
+                        .focused($focusedField, equals: .app)
+                        .onChange(of: entry.appName) { _ in duplicate = false }
+                        .onSubmit { focusedField = .alias }
+                }
+                TextField("Alias Name", text: $entry.aliasName)
+                    .focused($focusedField, equals: .alias)
+                    .onSubmit(save)
+            }
+            if duplicate {
+                Label("Each app name must be unique. Rename the duplicate before saving.", systemImage: "exclamationmark.triangle")
+                    .font(.callout)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                if let raw, !lastText.isEmpty {
+                    Button("Remove Alias", role: .destructive) {
+                        AliasName.setEmpty(for: raw)
+                        dismiss()
+                    }
+                }
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Save", action: save)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!canSave)
+            }
         }
-                .onAppear {
-                    if !lastText.isEmpty && lastText != raw {
-                        text = lastText
-                    }
-                }
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Finish") {
-                            if text.isEmpty {
-                                AliasName.setEmpty(for: raw)
-                            } else {
-                                AliasName.setName(text, for: raw)
-                            }
+        .padding(20)
+        .frame(width: 420)
+        .onAppear { focusedField = raw == nil ? .app : .alias }
+    }
 
-                            presentationMode.wrappedValue.dismiss()
-                        }
-                    }
-                }
+    private func save() {
+        guard canSave else { return }
+        if let raw {
+            let alias = entry.aliasName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if alias != lastText { AliasName.setName(alias, for: raw) }
+        } else {
+            let rows = AliasNames.getAll()
+            guard let newAlias = try? entry.validated(among: rows) else {
+                duplicate = true
+                focusedField = .app
+                return
+            }
+            AliasNames.save(rows + [newAlias])
+        }
+        dismiss()
     }
 }
 

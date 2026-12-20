@@ -159,7 +159,7 @@ struct SettingsView: View {
         TabView {
             ApplicationSettingsView()
                 .tabItem {
-                    Label("Application", systemImage: "app")
+                    Label("Application", systemImage: "square.grid.2x2")
                 }
 
             CachedIconsView()
@@ -194,7 +194,7 @@ struct SettingsView: View {
                     Label("About", systemImage: "info.circle")
                 }
         }
-        .padding()
+        .padding(.horizontal, 6)
         .frame(width: 500)
         .frame(minHeight: 540, idealHeight: 620)
         .background(SettingsToolbarSizing())
@@ -213,6 +213,10 @@ private struct SettingsToolbarSizing: NSViewRepresentable {
     }
 
     final class ToolbarSizingView: NSView {
+        private var layoutPending = false
+        private var compactLabels: [String] = []
+        private var previousMode: NSToolbar.DisplayMode?
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             scheduleToolbarLayout()
@@ -224,19 +228,32 @@ private struct SettingsToolbarSizing: NSViewRepresentable {
         }
 
         func scheduleToolbarLayout() {
+            guard !layoutPending else { return }
+            layoutPending = true
             DispatchQueue.main.async { [weak self] in
-                guard let toolbar = self?.window?.toolbar,
-                      let visibleItems = toolbar.visibleItems else { return }
-                let visibleIDs = Set(visibleItems.map(\.itemIdentifier))
-                let spacers: Set<NSToolbarItem.Identifier> = [.space, .flexibleSpace]
-                for item in toolbar.items where !spacers.contains(item.itemIdentifier) {
-                    item.toolTip = item.label
-                }
-                if toolbar.items.contains(where: {
-                    !spacers.contains($0.itemIdentifier) && !visibleIDs.contains($0.itemIdentifier)
-                }) {
-                    toolbar.displayMode = .iconOnly
-                }
+                self?.updateToolbar()
+            }
+        }
+
+        private func updateToolbar() {
+            layoutPending = false
+            guard let toolbar = window?.toolbar, let visible = toolbar.visibleItems, !visible.isEmpty else { return }
+            let panes = toolbar.items.filter { $0.itemIdentifier != .space && $0.itemIdentifier != .flexibleSpace }
+            for item in panes where item.toolTip != item.label {
+                item.toolTip = item.label
+            }
+
+            // Recheck the original display mode after changing language or hiding
+            // the Developer pane, but leave a user's own icon-only choice alone.
+            if toolbar.displayMode == .iconOnly {
+                guard let previousMode, panes.map(\.label) != compactLabels else { return }
+                self.previousMode = nil
+                toolbar.displayMode = previousMode
+                scheduleToolbarLayout()
+            } else if !Set(panes.map(\.itemIdentifier)).isSubset(of: visible.map(\.itemIdentifier)) {
+                previousMode = toolbar.displayMode
+                compactLabels = panes.map(\.label)
+                toolbar.displayMode = .iconOnly
             }
         }
     }

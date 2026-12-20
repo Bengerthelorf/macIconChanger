@@ -34,8 +34,8 @@ enum AppAppearance: String, CaseIterable, Identifiable {
 }
 
 struct AdvancedSettingsView: View {
-    @State private var apiKey: String = KeychainHelper.load(key: "apiKey") ?? ""
-    @State private var isTestingAPI = false
+    @State private var apiKey = ""
+    @State private var apiTest: Task<Void, Never>?
     @State private var testResult: String? = nil
     @State private var testSuccess = false
     @StateObject private var cliManager = CLIManager.shared
@@ -44,6 +44,8 @@ struct AdvancedSettingsView: View {
     @AppStorage("apiRetryCount") private var apiRetryCount = 0
     @AppStorage("apiTimeoutSeconds") private var apiTimeoutSeconds: Double = 15.0
     @AppStorage("apiMonthlyLimit") private var apiMonthlyLimit = 50
+    @State private var timeoutDraft: Double? = 15
+    @State private var limitDraft: Int? = 50
     @AppStorage("extendedSearch") private var extendedSearch = false
     @AppStorage(IconFetchInteractionPolicy.automaticallyLoadIconsKey)
     private var automaticallyLoadIcons =
@@ -51,7 +53,7 @@ struct AdvancedSettingsView: View {
     @AppStorage("enablePreRelease") private var enablePreRelease = false
     @State private var showExportPasswordPrompt = false
     @State private var exportPassword = ""
-    @State private var usageCount: Int = APIUsageTracker.shared.currentCount
+    @State private var usageCount = 0
     @State private var appearanceIconCount = 0
     @StateObject private var setupMonitor = SetupMonitor.shared
     @StateObject private var iconManager = IconManager.shared
@@ -72,6 +74,36 @@ struct AdvancedSettingsView: View {
 
     private var cachedIconsCount: Int {
         IconCacheManager.shared.getCachedIconsCount()
+    }
+
+    private var validTimeout: Bool {
+        guard let timeoutDraft else { return false }
+        return timeoutDraft > 0 && (timeoutDraft * 2).isFinite
+    }
+
+    // Loading an imported or saved key should never rewrite its Keychain entry.
+    private var apiKeyInput: Binding<String> {
+        Binding(get: { apiKey }, set: { value in
+            guard apiKey != value else { return }
+            cancelAPITest()
+            testResult = nil
+            apiKey = value
+            KeychainHelper.save(key: "apiKey", value: value)
+        })
+    }
+
+    @ViewBuilder
+    private var configurationActions: some View {
+        Button {
+            showExportPasswordPrompt = true
+        } label: {
+            Label("Export Configuration", systemImage: "square.and.arrow.up")
+        }
+        Button {
+            ConfigManager.shared.showImportDialog()
+        } label: {
+            Label("Import Configuration", systemImage: "square.and.arrow.down")
+        }
     }
 
     var body: some View {
@@ -104,7 +136,7 @@ struct AdvancedSettingsView: View {
                             )
                         }
                     }
-                    .disabled(isRepairingPermission)
+                    .disabled(isRepairingPermission || setupMonitor.isChecking || UIReviewMode.isEnabled)
                 }
 
                 if let permissionRepairError {
@@ -130,28 +162,16 @@ struct AdvancedSettingsView: View {
 
             // MARK: - API
             Section {
-                SecureField(NSLocalizedString("API Key: ", comment: "API settings"), text: $apiKey)
-                    .onChange(of: apiKey) { newValue in
-                        KeychainHelper.save(key: "apiKey", value: newValue)
+                SecureField("API Key", text: apiKeyInput, prompt: Text("API Key"))
+                    .labelsHidden()
+                    .task(id: apiKey) {
+                        do { try await Task.sleep(nanoseconds: 300_000_000) } catch { return }
+                        usageCount = APIUsageTracker.shared.currentCount
                     }
-            } header: {
-                Label(NSLocalizedString("API Key", comment: "Settings section"), systemImage: "key")
-            } footer: {
-                SettingsFooter {
-                    Text(NSLocalizedString("You need to obtain an API key from macosicons.com", comment: "API settings instruction"))
-                }
-            }
 
-            Section {
-                HStack(spacing: 10) {
-                    Button {
-                        if !isTestingAPI && !apiKey.isEmpty {
-                            isTestingAPI = true
-                            testResult = nil
-                            Task { await testAPI() }
-                        }
-                    } label: {
-                        if isTestingAPI {
+                VStack(alignment: .leading, spacing: 8) {
+                    Button(action: testAPI) {
+                        if apiTest != nil {
                             HStack(spacing: 6) {
                                 ProgressView()
                                     .controlSize(.small)
@@ -161,17 +181,22 @@ struct AdvancedSettingsView: View {
                             Text(NSLocalizedString("Test API Connection", comment: "API settings button"))
                         }
                     }
-                    .disabled(apiKey.isEmpty || isTestingAPI)
+                    .disabled(IconRemoteRequestPolicy.normalizedAPIKey(apiKey) == nil || apiTest != nil || UIReviewMode.isEnabled)
 
                     if let result = testResult {
-                        Spacer()
                         Label(result, systemImage: testSuccess ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                             .font(.callout)
                             .foregroundColor(testSuccess ? .green : .red)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
                     }
                 }
             } header: {
-                Label(NSLocalizedString("Connection Test", comment: "Settings section"), systemImage: "network")
+                Label(NSLocalizedString("API Key", comment: "Settings section"), systemImage: "key")
+            } footer: {
+                SettingsFooter {
+                    Text(NSLocalizedString("You need to obtain an API key from macosicons.com", comment: "API settings instruction"))
+                }
             }
 
             // MARK: - API Settings
@@ -186,29 +211,46 @@ struct AdvancedSettingsView: View {
                 HStack {
                     Text(NSLocalizedString("Timeout", comment: "API setting"))
                     Spacer()
-                    TextField("", value: $apiTimeoutSeconds, format: .number)
-                        .frame(width: 60)
+                    TextField("", value: $timeoutDraft, format: .number)
+                        .accessibilityLabel("Timeout")
+                        .frame(width: 84)
                         .multilineTextAlignment(.trailing)
+                        .onChange(of: timeoutDraft) { value in
+                            if validTimeout, let value { apiTimeoutSeconds = value }
+                        }
                     Text(NSLocalizedString("seconds", comment: "Timeout unit"))
                         .foregroundColor(.secondary)
+                }
+                if !validTimeout {
+                    Label("Use a positive number.", systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.red)
                 }
 
                 HStack {
                     Text(NSLocalizedString("Monthly Limit", comment: "API setting"))
                     Spacer()
-                    TextField("", value: $apiMonthlyLimit, format: .number)
-                        .frame(width: 60)
+                    TextField("", value: $limitDraft, format: .number)
+                        .accessibilityLabel("Monthly Limit")
+                        .frame(width: 84)
                         .multilineTextAlignment(.trailing)
+                        .onChange(of: limitDraft) { value in
+                            if let value, value > 0 { apiMonthlyLimit = value }
+                        }
                     Text(NSLocalizedString("queries", comment: "Limit unit"))
                         .foregroundColor(.secondary)
                 }
+                if (limitDraft ?? 0) <= 0 {
+                    Label("Use a positive number.", systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.red)
+                }
 
                 LabeledContent {
-                    let remaining = max(0, apiMonthlyLimit - usageCount)
+                    let limit = apiMonthlyLimit > 0 ? apiMonthlyLimit : 50
+                    let remaining = max(0, limit - usageCount)
                     HStack(spacing: 4) {
-                        Text("\(usageCount)/\(apiMonthlyLimit)")
+                        Text("\(usageCount)/\(limit)")
                             .monospacedDigit()
-                        Text("(\(remaining) " + NSLocalizedString("remaining", comment: "API usage") + ")")
+                        Text("(\(remaining) remaining)")
                             .foregroundColor(remaining > 10 ? .secondary : .orange)
                     }
                 } label: {
@@ -321,22 +363,13 @@ struct AdvancedSettingsView: View {
                 } label: {
                     Label("Light / Dark Icons", systemImage: "circle.lefthalf.filled")
                 }
+
+                ViewThatFits(in: .horizontal) {
+                    HStack { configurationActions }.fixedSize()
+                    VStack(alignment: .leading) { configurationActions }
+                }
             } header: {
                 Label("Configuration", systemImage: "doc.badge.gearshape")
-            }
-
-            Section {
-                Button {
-                    showExportPasswordPrompt = true
-                } label: {
-                    Label("Export Configuration", systemImage: "square.and.arrow.up")
-                }
-
-                Button {
-                    ConfigManager.shared.showImportDialog()
-                } label: {
-                    Label("Import Configuration", systemImage: "square.and.arrow.down")
-                }
             } footer: {
                 SettingsFooter {
                     VStack(alignment: .leading, spacing: 8) {
@@ -382,7 +415,7 @@ struct AdvancedSettingsView: View {
                             systemImage: cliManager.isInstalled ? "trash" : "square.and.arrow.down"
                         )
                     }
-                    .disabled(cliManager.isInstalling)
+                    .disabled(cliManager.isInstalling || UIReviewMode.isEnabled)
 
                     if cliManager.isInstalling {
                         ProgressView()
@@ -416,13 +449,15 @@ struct AdvancedSettingsView: View {
         .formStyle(.grouped)
         .onAppear {
             setupMonitor.check()
+            cliManager.checkInstallation()
             ConfigManager.shared.checkForCLIImports()
+            refreshAPISettings()
             fetchCacheCount = IconFetchCacheManager.shared.getCacheCount()
             updateAppearanceIconCount()
         }
+        .onDisappear { cancelAPITest() }
         .onReceive(NotificationCenter.default.publisher(for: ConfigManager.didImportNotification)) { _ in
-            apiKey = KeychainHelper.load(key: "apiKey") ?? ""
-            usageCount = APIUsageTracker.shared.currentCount
+            refreshAPISettings()
             fetchCacheCount = IconFetchCacheManager.shared.getCacheCount()
             updateAppearanceIconCount()
         }
@@ -482,30 +517,42 @@ struct AdvancedSettingsView: View {
         }
     }
 
-    func testAPI() async {
-        let testController = MyQueryRequestController()
+    private func refreshAPISettings() {
+        let storedKey = KeychainHelper.load(key: "apiKey") ?? ""
+        if apiKey != storedKey {
+            cancelAPITest()
+            testResult = nil
+            apiKey = storedKey
+        }
+        timeoutDraft = apiTimeoutSeconds > 0 && (apiTimeoutSeconds * 2).isFinite ? apiTimeoutSeconds : 15
+        limitDraft = apiMonthlyLimit > 0 ? apiMonthlyLimit : 50
+        usageCount = APIUsageTracker.shared.currentCount
+    }
 
-        do {
-            let result = try await testController.testAPIConnection()
+    private func cancelAPITest() {
+        apiTest?.cancel()
+        apiTest = nil
+    }
 
-            await MainActor.run {
-                if result.iconCount == 0 {
-                    testResult = NSLocalizedString("API connection established but no results returned.", comment: "API testing result")
-                } else {
-                    testResult = String(format: NSLocalizedString("API connection successful!", comment: "API testing result"), String(result.iconCount))
-                }
+    private func testAPI() {
+        guard apiTest == nil, let key = IconRemoteRequestPolicy.normalizedAPIKey(apiKey) else { return }
+        testResult = nil
+        apiTest = Task { @MainActor in
+            do {
+                let result = try await MyQueryRequestController().testAPIConnection(apiKey: key)
+                guard !Task.isCancelled else { return }
+                testResult = result.iconCount == 0
+                    ? NSLocalizedString("API connection established but no results returned.", comment: "API testing result")
+                    : NSLocalizedString("API connection successful!", comment: "API testing result")
                 testSuccess = true
-                isTestingAPI = false
-                usageCount = APIUsageTracker.shared.currentCount
-            }
-        } catch {
-            await MainActor.run {
+            } catch {
+                guard !Task.isCancelled else { return }
                 let errorMessage = extractErrorMessage(from: error)
                 testResult = String(format: NSLocalizedString("API test failed: %@", comment: "API testing error"), errorMessage)
                 testSuccess = false
-                isTestingAPI = false
-                usageCount = APIUsageTracker.shared.currentCount
             }
+            apiTest = nil
+            usageCount = APIUsageTracker.shared.currentCount
         }
     }
 
@@ -515,7 +562,7 @@ struct AdvancedSettingsView: View {
 
         // Handle known HTTP status codes with clean messages
         if code == 429 {
-            return NSLocalizedString("API call limit exceeded. Try again next month or contact macosicons.com for a higher quota.", comment: "API 429 error")
+            return NSLocalizedString("Too many requests. The API server is rate-limiting you. Try again later.", comment: "API 429 error")
         }
         if code == 401 || code == 403 {
             return NSLocalizedString("Invalid or expired API key. Check your key in Settings.", comment: "API auth error")

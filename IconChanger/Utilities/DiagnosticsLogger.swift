@@ -268,6 +268,13 @@ final class DiagnosticsLogger {
     queue.sync {}
   }
 
+  var hasLogFiles: Bool {
+    queue.sync {
+      fileManager.fileExists(atPath: logURL.path)
+        || (1...retainedFiles).contains { fileManager.fileExists(atPath: rotatedURL($0).path) }
+    }
+  }
+
   func clear() {
     queue.sync {
       try? fileManager.removeItem(at: logURL)

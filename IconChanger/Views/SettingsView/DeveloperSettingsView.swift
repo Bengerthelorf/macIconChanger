@@ -38,16 +38,15 @@ struct DeveloperSettingsView: View {
     @AppStorage(DiagnosticsSettings.includeProcessOutput) private var includeProcessOutput = false
     @AppStorage(DiagnosticsSettings.includeSystemInfo) private var includeSystemInfo = true
 
-    @State private var extraAPIKeys = APIKeyManager.loadExtraKeys().map {
-        DeveloperAPIKey(value: $0)
-    }
+    @State private var extraAPIKeys: [DeveloperAPIKey] = []
     @State private var newAPIKey = ""
     @State private var keyTestResults: [UUID: (success: Bool, message: String)] = [:]
-    @State private var testingKeyIDs: Set<UUID> = []
+    @State private var keyTests: [UUID: Task<Void, Never>] = [:]
     @State private var showDisableConfirmation = false
     @State private var showClearConfirmation = false
-    @State private var diagnosticsFileSize =
-        DiagnosticsLogger.shared.fileSizeDescription()
+    @State private var diagnosticsFileSize: String?
+    @State private var hasLogFiles = false
+    @State private var recordingSnapshot = false
 
     var body: some View {
         Form {
@@ -94,31 +93,30 @@ struct DeveloperSettingsView: View {
                 }
 
                 LabeledContent("Log File") {
-                    Text(diagnosticsFileSize)
+                    Text(diagnosticsFileSize ?? NSLocalizedString("No log file yet", comment: "Diagnostics log is absent"))
                         .foregroundColor(.secondary)
                         .monospacedDigit()
                 }
 
                 HStack {
-                    Button("Record System Snapshot") {
-                        IconManager.shared.recordDiagnosticsSnapshot()
-                        DiagnosticsLogger.shared.flush()
-                        refreshDiagnosticsFileSize()
-                    }
-                    .disabled(!diagnosticsEnabled)
-
-                    Button("Open Log") {
-                        openDiagnosticsLog()
-                    }
-
-                    Button("Reveal in Finder") {
-                        revealDiagnosticsLog()
-                    }
+                    Button("Record System Snapshot") { recordSnapshot() }
+                        .disabled(!diagnosticsEnabled || !recordSetup || recordingSnapshot || UIReviewMode.isEnabled)
+                    if recordingSnapshot { ProgressView().controlSize(.small) }
                 }
+                if diagnosticsEnabled && !recordSetup {
+                    Text("Enable Setup and Helper to record a system snapshot.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                HStack {
+                    Button("Open Log") { openDiagnosticsLog() }
+                    Button("Reveal in Finder") { revealDiagnosticsLog() }
+                }
+                .disabled(diagnosticsFileSize == nil)
 
                 Button("Clear Log", role: .destructive) {
                     showClearConfirmation = true
                 }
+                .disabled(recordingSnapshot || !hasLogFiles)
                 .alert("Clear Diagnostics Log?", isPresented: $showClearConfirmation) {
                     Button("Cancel", role: .cancel) {}
                     Button("Clear", role: .destructive) {
@@ -144,28 +142,34 @@ struct DeveloperSettingsView: View {
                         HStack {
                             SecureField("API Key", text: $key.value)
                                 .onChange(of: key.value) { _ in
+                                    cancelTest(for: key.id)
                                     syncExtraKeys()
-                                    keyTestResults.removeValue(forKey: key.id)
                                 }
                             Button {
                                 testExtraKey(key)
                             } label: {
-                                if testingKeyIDs.contains(key.id) {
+                                if keyTests[key.id] != nil {
                                     ProgressView().controlSize(.small)
                                 } else {
                                     Image(systemName: "play.circle")
                                 }
                             }
                             .buttonStyle(.borderless)
-                            .disabled(key.value.isEmpty || testingKeyIDs.contains(key.id))
+                            .help("Test API Connection")
+                            .accessibilityLabel("Test API Connection")
+                            .disabled(IconRemoteRequestPolicy.normalizedAPIKey(key.value) == nil || keyTests[key.id] != nil || UIReviewMode.isEnabled)
 
                             Button(role: .destructive) {
-                                extraAPIKeys.removeAll { $0.id == key.id }
+                                let id = key.id
+                                cancelTest(for: id)
+                                extraAPIKeys.removeAll { $0.id == id }
                                 syncExtraKeys()
                             } label: {
                                 Image(systemName: "minus.circle.fill")
                             }
                             .buttonStyle(.borderless)
+                            .help("Remove API Key")
+                            .accessibilityLabel("Remove API Key")
                         }
 
                         if let result = keyTestResults[key.id] {
@@ -190,7 +194,9 @@ struct DeveloperSettingsView: View {
                         Image(systemName: "plus.circle.fill")
                     }
                     .buttonStyle(.borderless)
-                    .disabled(newAPIKey.isEmpty)
+                    .help("Add API Key...")
+                    .accessibilityLabel("Add API Key...")
+                    .disabled(IconRemoteRequestPolicy.normalizedAPIKey(newAPIKey) == nil)
                 }
             } header: {
                 Label("Additional API Keys", systemImage: "key.horizontal")
@@ -226,11 +232,18 @@ struct DeveloperSettingsView: View {
             }
             refreshDiagnosticsFileSize()
         }
+        .onDisappear {
+            keyTests.values.forEach { $0.cancel() }
+            keyTests.removeAll()
+            keyTestResults.removeAll()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshDiagnosticsFileSize()
+        }
     }
 
     private func addExtraKey() {
-        let trimmed = newAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard let trimmed = IconRemoteRequestPolicy.normalizedAPIKey(newAPIKey) else { return }
         extraAPIKeys.append(DeveloperAPIKey(value: trimmed))
         syncExtraKeys()
         newAPIKey = ""
@@ -240,39 +253,55 @@ struct DeveloperSettingsView: View {
         APIKeyManager.saveExtraKeys(extraAPIKeys.map(\.value))
     }
 
+    private func cancelTest(for id: UUID) {
+        keyTests.removeValue(forKey: id)?.cancel()
+        keyTestResults.removeValue(forKey: id)
+    }
+
     private func testExtraKey(_ key: DeveloperAPIKey) {
-        testingKeyIDs.insert(key.id)
-        Task {
+        guard keyTests[key.id] == nil, let value = IconRemoteRequestPolicy.normalizedAPIKey(key.value) else { return }
+        keyTestResults.removeValue(forKey: key.id)
+        keyTests[key.id] = Task { @MainActor in
             do {
-                let result = try await MyQueryRequestController().testAPIConnection(
-                    apiKey: key.value
+                let result = try await MyQueryRequestController().testAPIConnection(apiKey: value)
+                guard !Task.isCancelled else { return }
+                keyTestResults[key.id] = (
+                    true,
+                    result.iconCount > 0
+                        ? NSLocalizedString("Connected", comment: "API key connection test")
+                        : NSLocalizedString("Connected (no results)", comment: "API key connection test")
                 )
-                await MainActor.run {
-                    testingKeyIDs.remove(key.id)
-                    keyTestResults[key.id] = (
-                        true,
-                        result.iconCount > 0 ? "Connected" : "Connected (no results)"
-                    )
-                }
             } catch {
-                await MainActor.run {
-                    testingKeyIDs.remove(key.id)
-                    keyTestResults[key.id] = (false, error.localizedDescription)
-                }
+                guard !Task.isCancelled else { return }
+                keyTestResults[key.id] = (false, error.localizedDescription)
+            }
+            keyTests.removeValue(forKey: key.id)
+        }
+    }
+
+    private func recordSnapshot() {
+        guard !recordingSnapshot, diagnosticsEnabled, recordSetup, !UIReviewMode.isEnabled else { return }
+        recordingSnapshot = true
+        DispatchQueue.global(qos: .userInitiated).async {
+            IconManager.shared.recordDiagnosticsSnapshot()
+            DiagnosticsLogger.shared.flush()
+            DispatchQueue.main.async {
+                recordingSnapshot = false
+                refreshDiagnosticsFileSize()
             }
         }
     }
 
     private func refreshDiagnosticsFileSize() {
-        diagnosticsFileSize = DiagnosticsLogger.shared.fileSizeDescription()
+        hasLogFiles = DiagnosticsLogger.shared.hasLogFiles
+        diagnosticsFileSize = FileManager.default.fileExists(atPath: DiagnosticsLogger.logURL.path)
+            ? DiagnosticsLogger.shared.fileSizeDescription() : nil
     }
 
     private func openDiagnosticsLog() {
         let url = DiagnosticsLogger.logURL
         if FileManager.default.fileExists(atPath: url.path) {
             NSWorkspace.shared.open(url)
-        } else {
-            NSWorkspace.shared.open(url.deletingLastPathComponent())
         }
         refreshDiagnosticsFileSize()
     }
@@ -281,8 +310,6 @@ struct DeveloperSettingsView: View {
         let url = DiagnosticsLogger.logURL
         if FileManager.default.fileExists(atPath: url.path) {
             NSWorkspace.shared.activateFileViewerSelecting([url])
-        } else {
-            NSWorkspace.shared.open(url.deletingLastPathComponent())
         }
         refreshDiagnosticsFileSize()
     }

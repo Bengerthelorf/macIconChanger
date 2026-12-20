@@ -20,6 +20,22 @@ struct AliasName: Identifiable {
         self.aliasName = aliasName
     }
 
+    enum ValidationError: Error {
+        case incomplete, duplicate
+    }
+
+    /// Validate one complete row without storing intermediate keystrokes.
+    func validated(among rows: [AliasName]) throws -> AliasName {
+        var result = self
+        result.appName = appName.trimmingCharacters(in: .whitespacesAndNewlines)
+        result.aliasName = aliasName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !result.appName.isEmpty, !result.aliasName.isEmpty else { throw ValidationError.incomplete }
+        guard !rows.contains(where: { $0.id != id && $0.appName == result.appName }) else {
+            throw ValidationError.duplicate
+        }
+        return result
+    }
+
     static func getName(for raw: String) -> String? {
         return AliasNames.getAll().first(where: { $0.appName == raw })?.aliasName
     }
@@ -56,49 +72,39 @@ struct AliasName: Identifiable {
         } else {
             aliases.append(AliasName(appName: raw, aliasName: name))
         }
-        // If user re-adds a previously removed default, un-track it
-        var removed = UserDefaults.standard.stringArray(forKey: "RemovedDefaultAliases") ?? []
-        if removed.contains(raw) {
-            removed.removeAll(where: { $0 == raw })
-            UserDefaults.standard.set(removed, forKey: "RemovedDefaultAliases")
-        }
         AliasNames.save(aliases)
     }
 
     static func setEmpty(for raw: String) {
-        var aliases = AliasNames.getAll()
-        aliases.removeAll(where: { $0.appName == raw })
-        trackRemoval(for: raw)
-        AliasNames.save(aliases)
-    }
-
-    static func trackRemoval(for raw: String) {
-        var removed = UserDefaults.standard.stringArray(forKey: "RemovedDefaultAliases") ?? []
-        if !removed.contains(raw) {
-            removed.append(raw)
-            UserDefaults.standard.set(removed, forKey: "RemovedDefaultAliases")
-        }
+        let aliases = AliasNames.getAll().filter { $0.appName != raw }
+        AliasNames.save(aliases, removing: [raw])
     }
 }
 
 struct AliasNames {
-    static func getAll() -> [AliasName] {
-        if let data = UserDefaults.standard.data(forKey: "AliasName") {
-            let aliases = try? JSONDecoder().decode([String: String].self, from: data)
-            return aliases?.map {
-                AliasName(appName: $0.key, aliasName: $0.value)
-            } ?? []
+    static func getAll(keepingIDsFrom previous: [AliasName] = [], defaults: UserDefaults = .standard) -> [AliasName] {
+        guard let data = defaults.data(forKey: "AliasName"),
+              let stored = try? JSONDecoder().decode([String: String].self, from: data) else { return [] }
+        let existing = Dictionary(uniqueKeysWithValues: previous.map { ($0.appName, $0) })
+        return stored.map { key, value in
+            var row = existing[key] ?? AliasName(appName: key, aliasName: value)
+            row.aliasName = value
+            return row
         }
-        return []
     }
 
-    static func save(_ aliasNames: [AliasName]) {
-        let aliasDict = aliasNames.reduce(into: [String: String]()) {
-            $0[$1.appName] = $1.aliasName
+    static func save(_ aliasNames: [AliasName], removing names: [String] = [], defaults: UserDefaults = .standard) {
+        let aliases = Dictionary(aliasNames.map { ($0.appName, $0.aliasName) }, uniquingKeysWith: { _, last in last })
+        guard let data = try? JSONEncoder().encode(aliases) else { return }
+
+        // A renamed built-in alias must stay removed on relaunch. Re-adding it
+        // from either editor (or import) clears the previous removal.
+        let previous = Set(defaults.stringArray(forKey: "RemovedDefaultAliases") ?? [])
+        let removed = previous.union(names).subtracting(aliases.keys)
+        if previous != removed {
+            defaults.set(removed.sorted(), forKey: "RemovedDefaultAliases")
         }
-        if let data = try? JSONEncoder().encode(aliasDict) {
-            UserDefaults.standard.set(data, forKey: "AliasName")
-            NotificationCenter.default.post(name: .aliasNamesDidChange, object: nil)
-        }
+        defaults.set(data, forKey: "AliasName")
+        NotificationCenter.default.post(name: .aliasNamesDidChange, object: nil)
     }
 }

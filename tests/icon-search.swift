@@ -32,6 +32,7 @@ private final class FixtureURLProtocol: URLProtocol {
     }
 
     static var requestLog: [SearchRequest] = []
+    static var timeoutLog: [TimeInterval] = []
     static var keyLog: [String] = []
     static var response: (SearchRequest) -> (Int, [String: Any]) = { _ in (200, ["hits": []]) }
 
@@ -68,6 +69,7 @@ private final class FixtureURLProtocol: URLProtocol {
         }
 
         Self.requestLog.append(search)
+        Self.timeoutLog.append(request.timeoutInterval)
         Self.keyLog.append(request.value(forHTTPHeaderField: "x-api-key") ?? "")
         let (status, json) = Self.response(search)
         let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
@@ -86,7 +88,7 @@ struct IconSearchTests {
     static func main() async throws {
         defer {
             for key in [
-                "apiMonthlyLimit", "apiRetryCount", "t2e", "t2ki",
+                "apiMonthlyLimit", "apiRetryCount", "apiTimeoutSeconds", "t2e", "t2ki",
                 "com.iconchanger.apiQueryCount", "com.iconchanger.apiQueryResetDate", "com.iconchanger.apiKeyQueryCounts",
             ] {
                 UserDefaults.standard.removeObject(forKey: key)
@@ -94,6 +96,7 @@ struct IconSearchTests {
         }
         UserDefaults.standard.set(50, forKey: "apiMonthlyLimit")
         UserDefaults.standard.set(0, forKey: "apiRetryCount")
+        try await checkLiveTimeout()
 
         for (variant, query, title) in [
             ("discord ptb", "discord", "Discord"),
@@ -260,6 +263,23 @@ struct IconSearchTests {
         let session = URLSession(configuration: configuration)
         defer { session.finishTasksAndInvalidate() }
         return try await MyQueryRequestController(session: session).sendRequest(query, style: style, apiKey: apiKey)
+    }
+
+    private static func checkLiveTimeout() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [FixtureURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.finishTasksAndInvalidate() }
+        let controller = MyQueryRequestController(session: session)
+        useFixture { _ in (200, ["hits": [hit("Arc")]]) }
+        FixtureURLProtocol.timeoutLog = []
+        for seconds in [3.5, 90, 0, -1] {
+            UserDefaults.standard.set(seconds, forKey: "apiTimeoutSeconds")
+            _ = try await controller.sendRequest("Arc")
+        }
+        expect(FixtureURLProtocol.timeoutLog == [3.5, 90, 15, 15],
+               "existing sessions must use current timeout settings and ignore invalid values")
+        UserDefaults.standard.removeObject(forKey: "apiTimeoutSeconds")
     }
 
     private static func checkKeyAccounting() async throws {

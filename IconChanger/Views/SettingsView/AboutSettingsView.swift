@@ -52,6 +52,7 @@ struct AboutSettingsView: View {
                         .offset(x: 6, y: 6)
                 }
             }
+            .accessibilityHidden(true)
 
             Text("IconChanger")
                 .font(.title.bold())
@@ -75,13 +76,24 @@ struct AboutSettingsView: View {
                     }
                 }
             } label: {
-                Text(showDevUnlocked ? "Developer Mode Enabled" : showCopied ? "Copied!" : "Version \(appVersion) (\(buildNumber))")
-                    .foregroundColor(showDevUnlocked ? .accentColor : showCopied ? .green : .secondary)
-                    .animation(.easeInOut, value: showDevUnlocked)
-                    .animation(.easeInOut, value: showCopied)
+                // Keep the version's full hit area while the confirmation is shown.
+                ZStack {
+                    Text("Version \(appVersion) (\(buildNumber))")
+                        .foregroundStyle(.secondary)
+                        .opacity(showDevUnlocked || showCopied ? 0 : 1)
+                    if showDevUnlocked {
+                        Text("Developer Mode Enabled").foregroundStyle(Color.accentColor)
+                    } else if showCopied {
+                        Text("Copied!").foregroundStyle(.green)
+                    }
+                }
+                .contentShape(Rectangle())
+                .animation(.easeInOut, value: showDevUnlocked)
+                .animation(.easeInOut, value: showCopied)
             }
             .buttonStyle(.plain)
             .help("Click to copy version")
+            .accessibilityHint("Click to copy version")
 
             VStack(spacing: 6) {
                 Link("GitHub Repository", destination: URL(string: "https://github.com/Bengerthelorf/macIconChanger")!)
@@ -106,10 +118,16 @@ struct AboutSettingsView: View {
         .onDisappear {
             fetchTask?.cancel()
             fetchTask = nil
+            copiedWorkItem?.cancel()
+            devUnlockedWorkItem?.cancel()
+            showCopied = false
+            showDevUnlocked = false
+            versionTapCount = 0
         }
     }
 
     private func unlockDeveloperOptions() {
+        versionTapCount = 0
         t2Enabled = true
         devUnlockedWorkItem?.cancel()
         showDevUnlocked = true
@@ -167,7 +185,8 @@ struct AboutSettingsView: View {
     }
 
     private func fetchAndCacheAvatar() async {
-        guard let url = URL(string: "https://github.com/Bengerthelorf.png?size=64") else { return }
+        guard !UIReviewMode.isEnabled,
+              let url = URL(string: "https://github.com/Bengerthelorf.png?size=64") else { return }
         do {
             let (data, _) = try await URLSession.shared.data(from: url)
             try Task.checkCancellation()

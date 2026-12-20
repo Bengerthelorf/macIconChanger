@@ -7,13 +7,15 @@ import SwiftUI
 
 struct ApplicationSettingsView: View {
     var body: some View {
-        VStack(spacing: 0) {
+        VSplitView {
             ApplicationAliasSettingsView()
-                .padding([.horizontal, .top])
+                .frame(minHeight: 200, idealHeight: 360)
+                .padding(.bottom, 8)
 
             ApplicationFolderSettingsView()
-                .frame(height: 110)
-                .padding([.horizontal, .bottom])
+                .frame(minHeight: 110, idealHeight: 140)
+                .padding(.top, 8)
         }
+        .padding()
     }
 }

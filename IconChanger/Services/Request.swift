@@ -195,12 +195,7 @@ class MyQueryRequestController {
     }
 
     private static func makeSession() -> URLSession {
-        let timeout = UserDefaults.standard.double(forKey: "apiTimeoutSeconds")
-        let effectiveTimeout = timeout > 0 ? timeout : 15.0
-
         let configuration = URLSessionConfiguration.default
-        configuration.timeoutIntervalForRequest = effectiveTimeout
-        configuration.timeoutIntervalForResource = effectiveTimeout * 2
         configuration.httpMaximumConnectionsPerHost = 4
         configuration.requestCachePolicy = .reloadRevalidatingCacheData
         configuration.urlCache = URLCache(
@@ -431,6 +426,9 @@ class MyQueryRequestController {
 
     private func readResponse(_ request: URLRequest, apiKey: String) async throws -> (Data, HTTPURLResponse) {
         var request = request
+        // The shared session outlives Settings. Read the timeout for each attempt.
+        let timeout = UserDefaults.standard.double(forKey: "apiTimeoutSeconds")
+        request.timeoutInterval = timeout > 0 && timeout.isFinite ? timeout : 15
         request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
 

@@ -6,6 +6,7 @@
 import SwiftUI
 
 struct DisplaySettingsView: View {
+    @AppStorage(IconGridLayout.sizeKey) private var iconGridSize = IconGridLayout.defaultSize
     @AppStorage("showCustomIconBadge") private var showCustomIconBadge = true
     @AppStorage("dockGlassIntensity") private var dockGlassIntensity: Double = 0.5
     @AppStorage("dockPreviewWallpaper") private var dockPreviewWallpaper = true
@@ -15,6 +16,32 @@ struct DisplaySettingsView: View {
     @AppStorage("appAppearance") private var appAppearance: String = AppAppearance.system.rawValue
     @StateObject private var languageManager = LanguageManager.shared
     @State private var showRestartAlert = false
+
+    private var iconSizeLabel: String {
+        "\(Int(IconGridLayout.size(for: iconGridSize))) pt"
+    }
+
+    private func preferenceSlider(
+        _ title: LocalizedStringKey, icon: String, value: Binding<Double>,
+        range: ClosedRange<Double>, step: Double, percent: Bool = false
+    ) -> some View {
+        let amount = percent
+            ? value.wrappedValue.formatted(.percent.precision(.fractionLength(0)))
+            : value.wrappedValue.formatted(.number.precision(.fractionLength(0))) + " pt"
+        return LabeledContent {
+            HStack {
+                Slider(value: value, in: range, step: step)
+                    .accessibilityLabel(title)
+                    .accessibilityValue(Text(verbatim: amount))
+                Text(verbatim: amount)
+                    .monospacedDigit().foregroundStyle(.secondary)
+                    .frame(minWidth: 45, alignment: .trailing)
+                    .accessibilityHidden(true)
+            }
+        } label: {
+            Label(title, systemImage: icon)
+        }
+    }
 
     var body: some View {
         Form {
@@ -34,6 +61,24 @@ struct DisplaySettingsView: View {
                     Label(NSLocalizedString("Appearance", comment: "Display setting"), systemImage: "circle.lefthalf.filled")
                 }
                 .pickerStyle(.segmented)
+
+                LabeledContent {
+                    HStack {
+                        Slider(value: Binding(
+                            get: { Double(IconGridLayout.size(for: iconGridSize)) },
+                            set: { iconGridSize = Int($0.rounded()) }
+                        ), in: Double(IconGridLayout.sizes.lowerBound)...Double(IconGridLayout.sizes.upperBound), step: 8)
+                        .accessibilityLabel("Icon Size")
+                        .accessibilityValue(Text(verbatim: iconSizeLabel))
+
+                        Text(verbatim: iconSizeLabel)
+                            .monospacedDigit().foregroundStyle(.secondary)
+                            .frame(minWidth: 45, alignment: .trailing)
+                            .accessibilityHidden(true)
+                    }
+                } label: {
+                    Label("Icon Size", systemImage: "square.grid.2x2")
+                }
 
                 Toggle(isOn: $showCustomIconBadge) {
                     Label(NSLocalizedString("Show Custom Icon Badge", comment: "Display setting"), systemImage: "checkmark.circle.fill")
@@ -56,48 +101,22 @@ struct DisplaySettingsView: View {
                     Label(NSLocalizedString("Dock Preview", comment: "Display setting"), systemImage: "dock.rectangle")
                 }
 
-                Toggle(isOn: $dockPreviewWallpaper) {
-                    Label(NSLocalizedString("Show Wallpaper Background", comment: "Display setting"), systemImage: "photo")
-                }
-
-                if dockPreviewWallpaper {
-                    Slider(value: $wallpaperBleed, in: 50...120, step: 5) {
-                        Label(NSLocalizedString("Wallpaper Spread", comment: "Display setting"), systemImage: "arrow.up.left.and.arrow.down.right")
-                    } minimumValueLabel: {
-                        Image(systemName: "arrow.down.right.and.arrow.up.left")
-                            .foregroundColor(.secondary)
-                    } maximumValueLabel: {
-                        Image(systemName: "arrow.up.left.and.arrow.down.right")
-                            .foregroundColor(.secondary)
+                if dockPreviewMode != "never" {
+                    Toggle(isOn: $dockPreviewWallpaper) {
+                        Label(NSLocalizedString("Show Wallpaper Background", comment: "Display setting"), systemImage: "photo")
                     }
-                    .accessibilityLabel("Wallpaper Spread")
-                    .accessibilityValue(Text("\(Int(wallpaperBleed))"))
 
-                    Slider(value: $wallpaperBlur, in: 28...40, step: 2) {
-                        Label(NSLocalizedString("Wallpaper Blur", comment: "Display setting"), systemImage: "aqi.medium")
-                    } minimumValueLabel: {
-                        Image(systemName: "circle")
-                            .foregroundColor(.secondary)
-                    } maximumValueLabel: {
-                        Image(systemName: "aqi.medium")
-                            .foregroundColor(.secondary)
+                    if dockPreviewWallpaper {
+                        preferenceSlider("Wallpaper Spread", icon: "arrow.up.left.and.arrow.down.right",
+                                         value: $wallpaperBleed, range: 50...120, step: 5)
+                        preferenceSlider("Wallpaper Blur", icon: "aqi.medium",
+                                         value: $wallpaperBlur, range: 28...40, step: 2)
                     }
-                    .accessibilityLabel("Wallpaper Blur")
-                    .accessibilityValue(Text("\(Int(wallpaperBlur))"))
-                }
 
-                if #available(macOS 26, *) {
-                    Slider(value: $dockGlassIntensity, in: 0...1, step: 0.1) {
-                        Label(NSLocalizedString("Dock Glass Intensity", comment: "Display setting"), systemImage: "cube.transparent")
-                    } minimumValueLabel: {
-                        Image(systemName: "circle.dotted")
-                            .foregroundColor(.secondary)
-                    } maximumValueLabel: {
-                        Image(systemName: "cube.transparent.fill")
-                            .foregroundColor(.secondary)
+                    if #available(macOS 26, *) {
+                        preferenceSlider("Dock Glass Intensity", icon: "cube.transparent",
+                                         value: $dockGlassIntensity, range: 0...1, step: 0.1, percent: true)
                     }
-                    .accessibilityLabel("Dock Glass Intensity")
-                    .accessibilityValue(Text("\(Int(dockGlassIntensity * 100))%"))
                 }
             } header: {
                 Label(NSLocalizedString("Dock Preview", comment: "Settings section"), systemImage: "dock.rectangle")
@@ -105,7 +124,7 @@ struct DisplaySettingsView: View {
 
             // MARK: - Language
             Section {
-                Picker(NSLocalizedString("Language", comment: "Settings section title"), selection: Binding(
+                Picker(selection: Binding(
                     get: { languageManager.currentLanguage },
                     set: { newValue in
                         languageManager.currentLanguage = newValue
@@ -115,9 +134,10 @@ struct DisplaySettingsView: View {
                     ForEach(AppLanguage.allCases) { language in
                         Text(language.displayName).tag(language)
                     }
+                } label: {
+                    Label("Language", systemImage: "globe")
                 }
-            } header: {
-                Label(NSLocalizedString("Language", comment: "Settings section title"), systemImage: "globe")
+
             } footer: {
                 SettingsFooter {
                     Label(NSLocalizedString("Changes will take full effect after restarting the app", comment: "Language settings instruction"), systemImage: "info.circle")
