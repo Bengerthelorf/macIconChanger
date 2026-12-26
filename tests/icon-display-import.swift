@@ -2,7 +2,7 @@ import AppKit
 
 @main
 enum IconDisplayImportTests {
-    static func main() throws {
+    static func main() async throws {
         let suite = "IconChangerTests-" + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -42,12 +42,16 @@ enum IconDisplayImportTests {
             precondition(IconArtworkTone.sample(artwork) == expected, "Contrast preview must ignore transparent margins")
         }
 
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        let root = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true).appendingPathComponent(suite)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let file = root.appendingPathComponent("dropped_icon_本地 图片.png")
         let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
         try data.write(to: file)
+        let fromPicker = await LocalIconImport.load(from: file)
+        precondition(fromPicker?.image.isValid == true)
+        let remote = await LocalIconImport.load(from: URL(string: "https://example.com/a.png")!)
+        precondition(remote == nil)
         precondition(LocalIconImport(item: file, isFileURL: true) != nil)
         precondition(LocalIconImport(item: file.dataRepresentation, isFileURL: true) != nil)
         precondition(LocalIconImport(item: data, isFileURL: false) != nil)
@@ -58,6 +62,8 @@ enum IconDisplayImportTests {
         precondition(original == data)
         let badImage = Data("invalid image".utf8)
         try badImage.write(to: file)
+        let invalid = await LocalIconImport.load(from: file)
+        precondition(invalid == nil)
         precondition(LocalIconImport(item: file, isFileURL: true) == nil)
         let preserved = try Data(contentsOf: file)
         precondition(preserved == badImage)

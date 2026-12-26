@@ -32,21 +32,10 @@ struct LocalImageView: View {
                 AppearanceIconContextMenuItems(image: nsimage, app: setPath)
             }
             .task(id: url) {
-                do {
-                    isLoading = true
-                    let localUrl = url
-
-                    let image = try await IconImageLoader.shared.image(for: localUrl)
-
-                    await MainActor.run {
-                        nsimage = image
-                        isLoading = false
-                    }
-                } catch {
-                    await MainActor.run {
-                        isLoading = false
-                    }
-                }
+                let image = try? await IconImageLoader.shared.image(for: url)
+                guard !Task.isCancelled else { return }
+                nsimage = image
+                isLoading = false
             }
     }
 }

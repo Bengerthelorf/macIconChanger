@@ -7,7 +7,9 @@ trap 'rm -rf "$BUILD_DIR"' EXIT
 
 swiftc -swift-version 5 \
     "$REPO_ROOT/IconChanger/Services/Request.swift" \
+    "$REPO_ROOT/IconChanger/Services/SharedTaskPool.swift" \
     "$REPO_ROOT/IconChanger/Services/IconSearchPolicy.swift" \
+    "$REPO_ROOT/IconChanger/Services/IconSearchCoordinator.swift" \
     "$REPO_ROOT/IconChanger/Services/IconInteractionPolicy.swift" \
     "$REPO_ROOT/IconChanger/Utilities/APIKeyManager.swift" \
     "$REPO_ROOT/IconChanger/Utilities/DiagnosticsLogger.swift" \

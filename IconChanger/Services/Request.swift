@@ -8,72 +8,10 @@ import CoreFoundation
 import CryptoKit
 import os
 
-private actor RequestDeduplicator {
-    struct Key: Hashable {
-        let query: String
-        let style: IconStyle
-        let explicitKey: String?
-    }
-
-    private var inflight: [Key: Task<IconSearchResult, Error>] = [:]
-
-    /// Atomically returns an existing task or stores a new one.
-    func deduplicate(
-        for key: Key, create: @Sendable () -> Task<IconSearchResult, Error>
-    ) -> (task: Task<IconSearchResult, Error>, isNew: Bool) {
-        if let existing = inflight[key] {
-            return (existing, false)
-        }
-        let task = create()
-        inflight[key] = task
-        return (task, true)
-    }
-
-    func remove(_ key: Key) {
-        inflight.removeValue(forKey: key)
-    }
-}
-
-// MARK: - API Error Types
-
-enum APIError: Error, LocalizedError {
-    case rateLimitExceeded(used: Int, limit: Int)
-    case requestTimeout
-    case apiKeyMissing
-    case httpError(statusCode: Int, message: String)
-    case noResults
-    case networkError(String)
-
-    var isNonRetryable: Bool {
-        switch self {
-        case .rateLimitExceeded, .apiKeyMissing, .noResults:
-            return true
-        case .httpError(let status, _):
-            return (400..<500).contains(status) && status != 408
-        default:
-            return false
-        }
-    }
-
-    var errorDescription: String? {
-        switch self {
-        case .rateLimitExceeded(let used, let limit):
-            return String(format: NSLocalizedString("Monthly API query limit reached (%d/%d). Resets on the 1st of next month.", comment: "API rate limit error"), used, limit)
-        case .requestTimeout:
-            return NSLocalizedString("Request timed out. Check your network connection or increase the timeout in Settings.", comment: "API timeout error")
-        case .apiKeyMissing:
-            return NSLocalizedString("API key not configured. Add your macosicons.com API key in Settings.", comment: "API key missing error")
-        case .httpError(let statusCode, let message):
-            if statusCode == 429 {
-                return NSLocalizedString("Too many requests. The API server is rate-limiting you. Try again later.", comment: "API 429 error")
-            }
-            return String(format: NSLocalizedString("API error (HTTP %d): %@", comment: "API HTTP error"), statusCode, message)
-        case .noResults:
-            return NSLocalizedString("No icons found for this search.", comment: "API no results")
-        case .networkError(let message):
-            return String(format: NSLocalizedString("Network error: %@", comment: "Network error"), message)
-        }
-    }
+private struct RequestKey: Hashable, Sendable {
+    let query: String
+    let style: IconStyle
+    let explicitKey: String?
 }
 
 // MARK: - API Usage Tracker
@@ -183,7 +121,7 @@ class MyQueryRequestController {
 
     private let session: URLSession
     private let logger: Logger
-    private let dedup = RequestDeduplicator()
+    private let dedup = SharedTaskPool<RequestKey, IconSearchResult>()
 
     private var retryCount: Int {
         UserDefaults.standard.integer(forKey: "apiRetryCount")
@@ -224,24 +162,17 @@ class MyQueryRequestController {
             ]
         )
 
-        let key = RequestDeduplicator.Key(query: query, style: style, explicitKey: apiKey)
-        let (task, isNew) = await dedup.deduplicate(for: key) { [self] in
-            Task<IconSearchResult, Error> {
+        let key = RequestKey(query: query, style: style, explicitKey: apiKey)
+        do {
+            let results = try await dedup.value(for: key, onJoin: {
+                DiagnosticsLogger.shared.log(
+                    .step,
+                    phase: "icon_search.request_deduplicated",
+                    context: diagnosticsContext
+                )
+            }) { [self] in
                 try await search(query, style: style, apiKey: apiKey)
             }
-        }
-
-        if !isNew {
-            DiagnosticsLogger.shared.log(
-                .step,
-                phase: "icon_search.request_deduplicated",
-                context: diagnosticsContext
-            )
-        }
-
-        do {
-            let results = try await task.value
-            if isNew { await dedup.remove(key) }
             DiagnosticsLogger.shared.log(
                 .operation,
                 phase: "icon_search.completed",
@@ -250,8 +181,9 @@ class MyQueryRequestController {
                 details: ["result_count": String(results.icons.count), "is_complete": String(results.isComplete)]
             )
             return results
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
-            if isNew { await dedup.remove(key) }
             DiagnosticsLogger.shared.log(
                 .failure,
                 phase: "icon_search.failed",
@@ -296,8 +228,11 @@ class MyQueryRequestController {
             } catch is CancellationError {
                 throw CancellationError()
             } catch where !results.isEmpty {
-                logger.debug("Returning first-page results after a later page failed: \(error.localizedDescription, privacy: .public)")
-                return IconSearchResult(icons: results, isComplete: false)
+                logger.debug("Returning first-page results after a later page failed")
+                return IconSearchResult(
+                    icons: results, isComplete: false,
+                    stopsAlternateQueries: (error as? APIError)?.stopsAlternateQueries == true
+                )
             }
         }
 

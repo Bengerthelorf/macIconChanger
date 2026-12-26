@@ -145,10 +145,42 @@ class LanguageManager: ObservableObject {
     }
 }
 
+@MainActor
+private final class SettingsNavigation: ObservableObject {
+    enum Pane { case application, cache, background, display, advanced, developer, about }
+    static let shared = SettingsNavigation()
+    @Published var selected = Pane.application
+}
+
+struct APISettingsButton: View {
+    var body: some View {
+        if #available(macOS 14, *) {
+            ModernButton()
+        } else {
+            Button("API Settings…") {
+                SettingsNavigation.shared.selected = .advanced
+                NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+            }
+        }
+    }
+
+    @available(macOS 14, *)
+    private struct ModernButton: View {
+        @Environment(\.openSettings) private var openSettings
+        var body: some View {
+            Button("API Settings…") {
+                SettingsNavigation.shared.selected = .advanced
+                openSettings()
+            }
+        }
+    }
+}
+
 struct SettingsView: View {
     let updater: SPUUpdater
     @AppStorage("t2e") private var developerModeEnabled = false
     @ObservedObject private var languageManager = LanguageManager.shared
+    @ObservedObject private var navigation = SettingsNavigation.shared
 
     private var layoutDirection: LayoutDirection {
         Locale.Language(identifier: languageManager.currentLanguage.locale.identifier)
@@ -156,43 +188,53 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        TabView {
+        TabView(selection: $navigation.selected) {
             ApplicationSettingsView()
+                .tag(SettingsNavigation.Pane.application)
                 .tabItem {
                     Label("Application", systemImage: "square.grid.2x2")
                 }
 
             CachedIconsView()
+                .tag(SettingsNavigation.Pane.cache)
                 .tabItem {
                     Label("Icon Cache", systemImage: "arrow.triangle.2.circlepath")
                 }
 
             BackgroundSettingsView()
+                .tag(SettingsNavigation.Pane.background)
                 .tabItem {
                     Label("Background", systemImage: "clock.arrow.circlepath")
                 }
 
             DisplaySettingsView()
+                .tag(SettingsNavigation.Pane.display)
                 .tabItem {
                     Label("Display", systemImage: "eye")
                 }
 
             AdvancedSettingsView()
+                .tag(SettingsNavigation.Pane.advanced)
                 .tabItem {
                     Label("Advanced", systemImage: "gearshape.2")
                 }
 
             if developerModeEnabled {
                 DeveloperSettingsView()
+                    .tag(SettingsNavigation.Pane.developer)
                     .tabItem {
                         Label("Developer", systemImage: "hammer")
                     }
             }
 
             AboutSettingsView(updater: updater)
+                .tag(SettingsNavigation.Pane.about)
                 .tabItem {
                     Label("About", systemImage: "info.circle")
                 }
+        }
+        .onChange(of: developerModeEnabled) { enabled in
+            if !enabled && navigation.selected == .developer { navigation.selected = .advanced }
         }
         .padding(.horizontal, 6)
         .frame(width: 500)

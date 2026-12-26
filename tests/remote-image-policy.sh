@@ -15,7 +15,8 @@ swiftc \
 swiftc -swift-version 5 \
     "$REPO_ROOT/IconChanger/Models/IconRes.swift" \
     "$REPO_ROOT/IconChanger/Services/IconImageLoader.swift" \
+    "$REPO_ROOT/IconChanger/Services/SharedTaskPool.swift" \
     "$REPO_ROOT/tests/remote-icon-loader.swift" \
     -o "$BUILD_DIR/remote-icon-loader-tests"
 
-"$BUILD_DIR/remote-icon-loader-tests"
+"$BUILD_DIR/remote-icon-loader-tests" "$BUILD_DIR"

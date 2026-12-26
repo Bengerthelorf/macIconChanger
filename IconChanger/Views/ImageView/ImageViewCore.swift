@@ -154,14 +154,7 @@ struct IconApplicationPreview: View {
     @GestureState private var trackingDrag = false
     @State private var cancelledDrag = false
 
-    @State private var originalIcon: NSImage
-
-    init(image: NSImage, app: AppItem, source: IconApplicationSource = .local) {
-        self.image = image
-        self.app = app
-        self.source = source
-        _originalIcon = State(initialValue: NSWorkspace.shared.icon(forFile: app.id))
-    }
+    @State private var originalIcon: NSImage?
 
     private var outputTitle: LocalizedStringKey {
         if didApply { return "Current" }
@@ -178,7 +171,13 @@ struct IconApplicationPreview: View {
                 .help(app.url.displayPath())
 
             HStack(alignment: .top, spacing: 24) {
-                iconPreview(originalIcon, title: didApply ? "Previous Icon" : "Current", isOutput: false)
+                if let originalIcon {
+                    iconPreview(originalIcon, title: didApply ? "Previous Icon" : "Current", isOutput: false)
+                } else {
+                    ProgressView()
+                        .frame(width: IconCropWell.side, height: IconCropWell.side)
+                        .accessibilityLabel("Loading icon")
+                }
                 Image(systemName: "arrow.forward")
                     .font(.title2)
                     .foregroundStyle(.tertiary)
@@ -204,6 +203,10 @@ struct IconApplicationPreview: View {
                     Label("Icon applied successfully.", systemImage: "checkmark.circle.fill")
                         .foregroundStyle(.secondary)
                         .symbolRenderingMode(.multicolor)
+                } else if RestoreDefaultErrorPolicy.isSystemApp(app.comparisonPath) {
+                    Label("macOS may prevent changes to this system app.", systemImage: "lock.shield")
+                        .font(.callout).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
                 } else {
                     Text("Preview only. Choose Apply to change this icon.")
                         .font(.callout).foregroundStyle(.secondary)
@@ -236,6 +239,7 @@ struct IconApplicationPreview: View {
                         .fixedSize()
                     Button(cut == nil ? "Apply Icon" : "Apply Cropped Icon") { apply(undo: false) }
                         .keyboardShortcut(.defaultAction)
+                        .disabled(originalIcon == nil)
                         .fixedSize()
                 }
             }
@@ -271,6 +275,10 @@ struct IconApplicationPreview: View {
             }
         }
         .interactiveDismissDisabled(isApplying)
+        .task(id: app.id) {
+            let current = await AppIconCache.shared.displayIcon(for: app.url, isFolder: app.url.pathExtension.lowercased() != "app")
+            if !Task.isCancelled && !didApply { originalIcon = current }
+        }
     }
 
     private func iconPreview(_ icon: NSImage, title: LocalizedStringKey, isOutput: Bool) -> some View {
@@ -369,21 +377,25 @@ struct IconApplicationPreview: View {
         undoing = undo
         isApplying = true
         errorMessage = nil
-        if !undo { snapshot = IconManager.shared.captureUndoSnapshot(for: app) }
         let original = snapshot
         let imageToApply = cut?.image ?? image
         let applicationSource: IconApplicationSource = cut == nil ? source : .local
         Task {
             do {
-                try await Task.detached(priority: .userInitiated) {
-                    if undo, let original {
+                let previous = try await Task.detached(priority: .userInitiated) { () throws -> IconUndoSnapshot? in
+                    if undo {
+                        guard let original else { throw CocoaError(.fileReadNoSuchFile) }
                         try IconManager.shared.restoreUndoSnapshot(original, app: app)
+                        return nil
                     } else {
+                        let previous = IconManager.shared.captureUndoSnapshot(for: app)
                         try IconManager.shared.setImage(imageToApply, app: app, source: applicationSource)
+                        return previous
                     }
                 }.value
                 didApply = !undo
-                if undo { snapshot = nil }
+                snapshot = previous
+                if let previous { originalIcon = previous.image }
             } catch {
                 errorMessage = error.localizedDescription
             }

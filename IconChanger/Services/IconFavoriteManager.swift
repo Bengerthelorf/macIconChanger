@@ -42,13 +42,17 @@ class IconFavoriteManager {
         }
     }
 
-    func addFavorite(image: NSImage, sourceName: String, appPath: String?) -> Bool {
+    @MainActor
+    func addFavorite(image: NSImage, sourceName: String, appPath: String?) async -> Bool {
         let fileName = "\(UUID().uuidString).png"
         let fileURL = Self.favoritesDirectory.appendingPathComponent(fileName)
 
-        if IconManager.saveImage(image, atUrl: fileURL) != nil {
-            return false
-        }
+        // Encode outside the UI actor. Commit metadata on the same actor as
+        // remove/clear, after a successful write.
+        let saved = await Task.detached(priority: .userInitiated) {
+            IconManager.saveImage(image, atUrl: fileURL) == nil
+        }.value
+        guard saved else { return false }
 
         let favorite = FavoriteIcon(
             id: UUID(),
@@ -68,6 +72,7 @@ class IconFavoriteManager {
         return true
     }
 
+    @MainActor
     func removeFavorite(_ favorite: FavoriteIcon) {
         let snapshot: [FavoriteIcon] = {
             lock.lock()
@@ -111,6 +116,7 @@ class IconFavoriteManager {
         return favorites
     }
 
+    @MainActor
     func clearAllFavorites() {
         let (snapshot, urlsToDelete): ([FavoriteIcon], [URL]) = {
             lock.lock()

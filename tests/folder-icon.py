@@ -19,7 +19,7 @@ struct DiagnosticsContext {
     init(operation: Operation, appPath: String, iconKind: String, iconPath: String) {}
     init() {}
 }
-struct AppItem { let name: String; let url: URL; let originalAppInfo: String? }
+struct AppItem { let name: String; let url: URL; let originalAppInfo: String?; var id: String { url.path } }
 extension URL { func universalPath() -> String { path } }
 enum Unexpected: Error { case privilegedHelper }
 class Fixture {
@@ -30,7 +30,7 @@ class Fixture {
     func removeFolder(at path: String) throws { try runHelperRemove(appPath: path, diagnosticsContext: DiagnosticsContext()) }
 ''' + routes + probe + r'''}
 let fm = FileManager.default
-let root = fm.temporaryDirectory.appendingPathComponent("iconchanger-folder-test-" + UUID().uuidString)
+let root = URL(fileURLWithPath: CommandLine.arguments[1]).appendingPathComponent("iconchanger-folder-test-" + UUID().uuidString)
 try fm.createDirectory(at: root, withIntermediateDirectories: true)
 defer { try? fm.removeItem(at: root) }
 let folder = root.appendingPathComponent("Test Folder")
@@ -63,4 +63,4 @@ with tempfile.TemporaryDirectory(prefix="iconchanger-folder-fixture-") as tmp:
     binary = Path(tmp) / "test"
     swift.write_text(fixture)
     subprocess.run(["swiftc", "IconChanger/Services/IconInteractionPolicy.swift", str(swift), "-o", str(binary)], check=True)
-    subprocess.run([str(binary)], check=True)
+    subprocess.run([str(binary), tmp], check=True)

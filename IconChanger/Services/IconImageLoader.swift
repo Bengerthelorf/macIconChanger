@@ -11,6 +11,13 @@ struct LocalIconImport: Identifiable {
     let id = UUID()
     let image: NSImage
 
+    static func load(from url: URL) async -> LocalIconImport? {
+        guard url.isFileURL, !Task.isCancelled else { return nil }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        return LocalIconImport(item: url, isFileURL: true)
+    }
+
     init?(item: Any?, isFileURL: Bool) {
         let candidate: NSImage?
         if let image = item as? NSImage {
@@ -63,13 +70,80 @@ private struct SendableImage: @unchecked Sendable {
     let image: NSImage?
 }
 
+/// A delegate belongs to one data task. URLSession serializes its callbacks.
+/// Bound the actual decoded response even when Content-Length is absent or wrong.
+private final class IconDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private let output: AsyncThrowingStream<Data, Error>.Continuation
+    private var data: Data?
+    private var rejected = false
+
+    private init(output: AsyncThrowingStream<Data, Error>.Continuation) {
+        self.output = output
+    }
+
+    static func load(_ url: URL, session: URLSession, retry: Bool) async throws -> Data? {
+        try Task.checkCancellation()
+        let response = AsyncThrowingStream<Data, Error> { output in
+            var request = URLRequest(url: url)
+            request.cachePolicy = retry ? .reloadIgnoringLocalCacheData : session.configuration.requestCachePolicy
+            let task = session.dataTask(with: request)
+            task.delegate = IconDownload(output: output)
+            output.onTermination = { [weak task] reason in
+                if case .cancelled = reason { task?.cancel() }
+            }
+            task.resume()
+        }
+        for try await data in response { return data }
+        try Task.checkCancellation()
+        return nil
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(request.url.map(RemoteImagePolicy.acceptsRemoteURL) == true ? request : nil)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        guard let http = response as? HTTPURLResponse, 200..<300 ~= http.statusCode,
+              let url = http.url, RemoteImagePolicy.acceptsRemoteURL(url),
+              RemoteImagePolicy.acceptsContentLength(http.expectedContentLength) else {
+            rejected = true
+            completionHandler(.cancel)
+            return
+        }
+        data = Data(capacity: Int(max(0, http.expectedContentLength)))
+        completionHandler(.allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive chunk: Data) {
+        guard let count = data?.count, chunk.count <= RemoteImagePolicy.maxResponseBytes - count else {
+            data = nil
+            rejected = true
+            dataTask.cancel()
+            return
+        }
+        data?.append(chunk)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if !rejected, let error {
+            output.finish(throwing: error)
+            return
+        }
+        if !rejected, let data, !data.isEmpty { output.yield(data) }
+        output.finish()
+    }
+}
+
 /// Shared image loader with in-memory caching and request de-duplication.
 actor IconImageLoader {
     static let shared = IconImageLoader()
 
     private let cache = NSCache<NSURL, NSImage>()
     private let session: URLSession
-    private var inFlightTasks: [NSURL: Task<SendableImage, Error>] = [:]
+    private let requests = SharedTaskPool<URL, SendableImage>()
 
     init(session: URLSession? = nil) {
         self.session = session ?? Self.makeSession()
@@ -107,11 +181,14 @@ actor IconImageLoader {
         image.representations.map { Double($0.pixelsWide) * Double($0.pixelsHigh) }.max() ?? 0
     }
 
-    func image(for url: URL) async throws -> NSImage? {
+    func image(for url: URL, retry: Bool = false) async throws -> NSImage? {
+        try Task.checkCancellation()
         if UIReviewMode.isEnabled && !url.isFileURL {
             guard url.host == "ui-review.invalid" else { return nil }
             let samples = ["/System/Applications/Notes.app", "/System/Applications/Calendar.app", "/System/Applications/Mail.app"]
             let index = max(0, Int(url.deletingPathExtension().lastPathComponent) ?? 0)
+            if !retry, index.isMultiple(of: 3),
+               ProcessInfo.processInfo.environment["ICONCHANGER_UI_REVIEW_SEARCH"] == "missingImages" { return nil }
             return NSWorkspace.shared.icon(forFile: samples[index % samples.count])
         }
         let nsURL = url as NSURL
@@ -120,69 +197,28 @@ actor IconImageLoader {
             return cachedImage
         }
 
-        if let existingTask = inFlightTasks[nsURL] {
-            return try await existingTask.value.image
-        }
-
-        let task = Task<SendableImage, Error> {
-            let img = try await self.fetchImage(for: url)
-            return SendableImage(image: img)
-        }
-
-        inFlightTasks[nsURL] = task
-
-        do {
-            let result = try await task.value
-            finish(taskFor: nsURL, with: result.image)
-            return result.image
-        } catch {
-            finish(taskFor: nsURL, with: nil)
-            throw error
-        }
+        return try await requests.value(for: url) {
+            try await self.fetchAndCache(url, retry: retry)
+        }.image
     }
 
-    private func finish(taskFor url: NSURL, with image: NSImage?) {
-        inFlightTasks.removeValue(forKey: url)
-
-        if let image {
-            cache.setObject(image, forKey: url, cost: imageCacheCost(for: image))
+    private func fetchAndCache(_ url: URL, retry: Bool) async throws -> SendableImage {
+        if let cached = cache.object(forKey: url as NSURL) {
+            return SendableImage(image: cached)
         }
-    }
-
-    private func fetchImage(for url: URL) async throws -> NSImage? {
+        let image: NSImage?
         if url.isFileURL {
-            return loadLocalImage(from: url)
+            image = loadLocalImage(from: url)
+        } else if RemoteImagePolicy.acceptsRemoteURL(url),
+                  let data = try await IconDownload.load(url, session: session, retry: retry) {
+            try Task.checkCancellation()
+            image = makeDetachedImage(from: data)
         } else {
-            guard RemoteImagePolicy.acceptsRemoteURL(url) else {
-                return nil
-            }
-            return try await downloadImage(from: url)
+            image = nil
         }
-    }
-
-    private func downloadImage(from url: URL) async throws -> NSImage? {
-        let (bytes, response) = try await session.bytes(from: url)
-
-        guard let httpResponse = response as? HTTPURLResponse,
-              200..<300 ~= httpResponse.statusCode,
-              let finalURL = response.url, RemoteImagePolicy.acceptsRemoteURL(finalURL),
-              RemoteImagePolicy.acceptsContentLength(response.expectedContentLength) else {
-            return nil
-        }
-
-        var data = Data()
-        if response.expectedContentLength > 0 {
-            data.reserveCapacity(Int(response.expectedContentLength))
-        }
-        for try await byte in bytes {
-            guard data.count < RemoteImagePolicy.maxResponseBytes else {
-                return nil
-            }
-            data.append(byte)
-        }
-
-        guard !data.isEmpty else { return nil }
-        return makeDetachedImage(from: data)
+        try Task.checkCancellation()
+        if let image { cache.setObject(image, forKey: url as NSURL, cost: imageCacheCost(for: image)) }
+        return SendableImage(image: image)
     }
 
     private func loadLocalImage(from url: URL) -> NSImage? {

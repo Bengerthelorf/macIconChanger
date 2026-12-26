@@ -12,9 +12,8 @@ struct ChangeView: View {
 
     @State var inIcons: [URL] = []
     @State private var currentIcon: NSImage?
-    @State var isLoadingIcons = false
-    @State var totalIconsCount: Int = 0
-    @State var validIcons: [IconRes] = []
+    @State private var activeFetch: IconFetchInteractionEvent?
+    @State private var remoteIcons: [IconRes] = []
     let setPath: AppItem
     let requestRestore: () -> Void
 
@@ -23,6 +22,9 @@ struct ChangeView: View {
     @State var isExpanded: Bool = false
 
     @State private var importedPreview: LocalIconImport?
+    @State private var selectedLocalFile: URL?
+    @State private var favoriteNotice: UUID?
+    @State private var favoriteSaveFailed = false
     @State private var showClearHistoryConfirm = false
 
     @State var setAlias: String? = nil
@@ -30,16 +32,15 @@ struct ChangeView: View {
     @State var selectedStyle: IconStyle = .all
     @State private var loadIconsTask: Task<Void, Never>? = nil
     @State private var currentLoadToken = UUID()
-    @State private var setIconError: String?
+    @State private var showImportError = false
     @State private var isDragOver = false
-    @State private var fetchError: String? = nil
+    @State private var fetchError: Error?
     @State private var appFavorites: [FavoriteIcon] = []
     @State private var appHistory: [IconHistoryEntry] = []
     @State private var appearanceConfiguration: AppearanceIconConfiguration?
     @State private var isHistoryExpanded = false
     @State private var hasLoadedLocalIcons = false
     @State private var hasRequestedIcons = false
-    @State private var pendingAutomaticLoadToken: UUID?
     @State private var remoteAlias: String?
     @AppStorage(IconFetchInteractionPolicy.automaticallyLoadIconsKey)
     private var automaticallyLoadIcons =
@@ -55,6 +56,14 @@ struct ChangeView: View {
             ScrollView() {
                 VStack {
                     targetHeader
+                    if isSystemApp {
+                        Label("macOS may prevent changes to this system app. Online icons load only on request.",
+                              systemImage: "lock.shield")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                     appearanceDetails
                     Divider().padding(.vertical, 6)
 
@@ -95,97 +104,7 @@ struct ChangeView: View {
                         Divider().padding(.vertical, 10)
                     }
 
-                    // MARK: - macOSicons.com
-                    HStack {
-                        Label("macOSicons.com", systemImage: "globe")
-                            .font(.headline)
-                            .lineLimit(1)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-
-                        Picker("Style", selection: $selectedStyle) {
-                            ForEach(IconStyle.allCases) { style in
-                                Text(style.displayName).tag(style)
-                            }
-                        }
-                        .pickerStyle(.menu)
-                        .onChange(of: selectedStyle) { _ in
-                            resetRemoteIcons()
-                            handleIconFetchEvent(.styleChanged)
-                        }
-
-                        if fetchError == nil {
-                            Button {
-                                handleIconFetchEvent(
-                                    hasRequestedIcons ? .userRequestedRefresh : .userRequestedLoad
-                                )
-                            } label: {
-                                Label(
-                                    hasRequestedIcons ? NSLocalizedString("Refresh", comment: "Remote icons") : NSLocalizedString("Load Icons", comment: "Remote icons"),
-                                    systemImage: hasRequestedIcons ? "arrow.clockwise" : "icloud.and.arrow.down"
-                                )
-                            }
-                            .disabled(isLoadingIcons)
-                        }
-                    }
-
-                    HStack(spacing: 12) {
-                        Toggle("Auto-load", isOn: $automaticallyLoadIcons)
-                            .toggleStyle(.checkbox)
-                            .fixedSize()
-                        Spacer()
-                        if !isLoadingIcons && !validIcons.isEmpty {
-                            Text(String(format: NSLocalizedString("%d of %d icons", comment: "Loaded icon count"), validIcons.count, totalIconsCount))
-                                .foregroundStyle(.secondary)
-                        }
-                        Text("Online searches use your API allowance.")
-                            .foregroundStyle(.secondary)
-                    }
-                    .font(.caption)
-                    .padding(.vertical, 4)
-
-                    if isLoadingIcons {
-                        ProgressView("Loading").controlSize(.small).padding(.vertical)
-                    } else if let error = fetchError {
-                        VStack(spacing: 8) {
-                            Spacer()
-                            Image(systemName: "exclamationmark.triangle")
-                                .font(.largeTitle)
-                                .foregroundColor(.orange)
-                            Text(error)
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
-                                .multilineTextAlignment(.center)
-                                .padding(.horizontal)
-                            Button(NSLocalizedString("Retry", comment: "Retry button")) {
-                                handleIconFetchEvent(.userRequestedRefresh)
-                            }
-                            .padding(.top, 4)
-                            Spacer()
-                        }
-                    } else if hasRequestedIcons && validIcons.isEmpty {
-                        VStack(spacing: 8) {
-                            Text("No Icons Found")
-                                .font(.title3)
-                            Text("You can modify the alias name for better results")
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
-                            Button("Set Alias Name") {
-                                setAlias = AliasName.key(for: setPath.url)
-                            }
-                        }
-                        .padding(.vertical)
-                    } else if !validIcons.isEmpty {
-                        LazyVGrid(columns: columns, alignment: .leading) {
-                            ForEach(validIcons) { icon in
-                                ImageView(icon: icon, setPath: setPath, onStatusUpdate: { isValid in
-                                    if !isValid { validIcons.removeAll { $0.id == icon.id } }
-                                }, onFavorite: { image in
-                                    addToFavorites(image: image, source: "macOSicons.com")
-                                })
-                                .frame(width: imageSize, height: imageSize)
-                            }
-                        }
-                    }
+                    onlineSection(columns: columns, imageSize: imageSize)
 
                     // MARK: - History
                     if !appHistory.isEmpty {
@@ -230,6 +149,26 @@ struct ChangeView: View {
             handleDrop(providers: providers)
         }
         .padding(10)
+        .overlay(alignment: .bottom) {
+            if let favoriteNotice {
+                Label("Saved to Favorites", systemImage: "star.fill")
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 12)
+                    .allowsHitTesting(false)
+                    .task(id: favoriteNotice) {
+                        do { try await Task.sleep(nanoseconds: 2_000_000_000) } catch { return }
+                        if self.favoriteNotice == favoriteNotice { self.favoriteNotice = nil }
+                    }
+            }
+        }
+        .task(id: selectedLocalFile) {
+            guard let selectedLocalFile else { return }
+            let preview = await LocalIconImport.load(from: selectedLocalFile)
+            guard !Task.isCancelled else { return }
+            self.selectedLocalFile = nil
+            presentImport(preview)
+        }
         .sheet(item: $importedPreview) { preview in
             IconApplicationPreview(image: preview.image, app: setPath)
         }
@@ -241,10 +180,14 @@ struct ChangeView: View {
         } message: {
             Text("This removes saved history for this app. Its current icon will not change.")
         }
+        .task(id: iconManager.iconRefreshTrigger) {
+            let icons = await AppDiscoveryPolicy.bundledIcons(in: setPath.url)
+            guard !Task.isCancelled else { return }
+            inIcons = icons
+            hasLoadedLocalIcons = true
+        }
         .onAppear {
             remoteAlias = AliasName.getName(for: setPath.url)
-            inIcons = iconManager.getIconInPath(setPath.url)
-            hasLoadedLocalIcons = true
             refreshFavorites()
             refreshHistory()
             appearanceConfiguration = AppearanceIconStore.shared.configuration(for: setPath.id)
@@ -276,26 +219,127 @@ struct ChangeView: View {
             cancelIncompleteIconLoad()
         }
         .onChange(of: iconManager.iconRefreshTrigger) { _ in
-            inIcons = iconManager.getIconInPath(setPath.url)
             handleIconFetchEvent(.localIconChanged)
             refreshFavorites()
             refreshHistory()
         }
         .onChange(of: automaticallyLoadIcons) { enabled in
-            if enabled {
+            if enabled && activeFetch == nil {
                 handleIconFetchEvent(.viewAppeared)
-            } else {
-                cancelPendingAutomaticLoad()
+            } else if !enabled && activeFetch?.isAutomatic == true {
+                cancelIncompleteIconLoad()
             }
         }
-        .alert("Failed to Set Icon", isPresented: Binding(
-            get: { setIconError != nil },
-            set: { if !$0 { setIconError = nil } }
-        )) {
+        .alert("Couldn’t open image", isPresented: $showImportError) {
+            Button("Choose Another Image…", action: chooseLocalIcon)
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("The selected file is not a valid image.")
+        }
+        .alert("Couldn’t save favorite", isPresented: $favoriteSaveFailed) {
             Button("OK", role: .cancel) { }
         } message: {
-            Text(setIconError ?? "")
+            Text("Check available disk space and try again.")
         }
+    }
+
+    private var isSystemApp: Bool {
+        RestoreDefaultErrorPolicy.isSystemApp(setPath.comparisonPath)
+    }
+
+    @ViewBuilder
+    private func onlineSection(columns: [GridItem], imageSize: CGFloat) -> some View {
+        HStack {
+            Label("macOSicons.com", systemImage: "globe")
+                .font(.headline).lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Picker("Style", selection: $selectedStyle) {
+                ForEach(IconStyle.allCases) { style in
+                    Text(style.displayName).tag(style)
+                }
+            }
+            .pickerStyle(.menu)
+            .onChange(of: selectedStyle) { _ in
+                resetRemoteIcons()
+                handleIconFetchEvent(.styleChanged)
+            }
+            if activeFetch != nil {
+                ProgressView().controlSize(.small).accessibilityLabel("Loading")
+                Button("Stop") { cancelIncompleteIconLoad() }
+            } else if fetchError == nil {
+                Button {
+                    handleIconFetchEvent(hasRequestedIcons ? .userRequestedRefresh : .userRequestedLoad)
+                } label: {
+                    Label(
+                        hasRequestedIcons ? NSLocalizedString("Refresh", comment: "Remote icons") : NSLocalizedString("Load Icons", comment: "Remote icons"),
+                        systemImage: hasRequestedIcons ? "arrow.clockwise" : "icloud.and.arrow.down"
+                    )
+                }
+            }
+        }
+        HStack(spacing: 12) {
+            if !isSystemApp {
+                Toggle("Auto-load", isOn: Binding(
+                    get: { automaticallyLoadIcons },
+                    set: { enabled in
+                        automaticallyLoadIcons = enabled
+                        if !enabled && activeFetch?.isAutomatic == true { cancelIncompleteIconLoad() }
+                    }
+                )).toggleStyle(.checkbox).fixedSize()
+            }
+            if !remoteIcons.isEmpty {
+                Text("\(remoteIcons.count) results").foregroundStyle(.secondary)
+            }
+            Spacer()
+            Text("Online searches use your API allowance.").foregroundStyle(.secondary)
+        }
+        .font(.caption)
+        .padding(.vertical, 4)
+
+        if let fetchError {
+            searchProblem(fetchError)
+        } else if hasRequestedIcons && activeFetch == nil && remoteIcons.isEmpty {
+            VStack(spacing: 8) {
+                Text("No Icons Found").font(.title3)
+                Text("You can modify the alias name for better results")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                Button("Set Alias Name") { setAlias = AliasName.key(for: setPath.url) }
+            }
+            .padding(.vertical)
+        }
+
+        // Keep usable thumbnails (and any open preview) during refresh and failures.
+        if !remoteIcons.isEmpty {
+            LazyVGrid(columns: columns, alignment: .leading) {
+                ForEach(remoteIcons) { icon in
+                    ImageView(icon: icon, setPath: setPath, onFavorite: { image in
+                        addToFavorites(image: image, source: "macOSicons.com")
+                    })
+                    .frame(width: imageSize, height: imageSize)
+                }
+            }
+        }
+    }
+
+    private func searchProblem(_ error: Error) -> some View {
+        let needsKey: Bool
+        switch error as? APIError {
+        case .apiKeyMissing, .httpError(401, _), .httpError(403, _): needsKey = true
+        default: needsKey = false
+        }
+        return HStack(spacing: 10) {
+            Image(systemName: needsKey ? "key" : "exclamationmark.triangle")
+                .foregroundStyle(needsKey ? Color.secondary : .orange)
+            Text(error.localizedDescription)
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
+            if needsKey { APISettingsButton() }
+            Button("Retry") { handleIconFetchEvent(.userRequestedRefresh) }
+        }
+        .padding(12)
+        .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
     }
 
     private var targetHeader: some View {
@@ -329,6 +373,7 @@ struct ChangeView: View {
                 headerActions.fixedSize()
                 headerActions.labelStyle(.iconOnly).fixedSize()
             }
+            .layoutPriority(1)
         }
     }
 
@@ -341,8 +386,13 @@ struct ChangeView: View {
             .help("Restore Default Icon")
 
             Button(action: chooseLocalIcon) {
-                Label("Choose Image…", systemImage: "photo")
+                if selectedLocalFile == nil {
+                    Label("Choose Image…", systemImage: "photo")
+                } else {
+                    ProgressView().controlSize(.small).accessibilityLabel("Loading icon")
+                }
             }
+            .disabled(selectedLocalFile != nil)
             .keyboardShortcut("o", modifiers: .command)
             .help("Choose Image…")
         }
@@ -386,12 +436,16 @@ struct ChangeView: View {
     }
 
     private func addToFavorites(image: NSImage, source: String) {
-        _ = IconFavoriteManager.shared.addFavorite(
-            image: image,
-            sourceName: source,
-            appPath: setPath.url.universalPath()
-        )
-        refreshFavorites()
+        let path = setPath.id
+        Task { @MainActor in
+            let saved = await IconFavoriteManager.shared.addFavorite(image: image, sourceName: source, appPath: path)
+            if saved {
+                refreshFavorites()
+                favoriteNotice = UUID()
+            } else {
+                favoriteSaveFailed = true
+            }
+        }
     }
 
     private func handleDrop(providers: [NSItemProvider]) -> Bool {
@@ -410,7 +464,7 @@ struct ChangeView: View {
 
     private func presentImport(_ preview: LocalIconImport?) {
         guard let preview else {
-            setIconError = NSLocalizedString("The selected file is not a valid image.", comment: "Local icon load error")
+            showImportError = true
             return
         }
         importedPreview = preview
@@ -423,142 +477,69 @@ struct ChangeView: View {
         panel.canChooseDirectories = false
         panel.begin { response in
             if response == .OK, let url = panel.url {
-                presentImport(LocalIconImport(item: url, isFileURL: true))
+                selectedLocalFile = url
             }
         }
     }
 
-    private func triggerIconFetch(
-        forceRefresh: Bool = false,
-        debounceNanoseconds: UInt64 = 0
-    ) {
+    private func triggerIconFetch(_ event: IconFetchInteractionEvent, forceRefresh: Bool = false) {
         loadIconsTask?.cancel()
         let token = UUID()
         currentLoadToken = token
         let style = selectedStyle
-        let appInfo = setPath
-        pendingAutomaticLoadToken =
-            debounceNanoseconds > 0 ? token : nil
-
-        loadIconsTask = Task {
-            if debounceNanoseconds > 0 {
-                do {
-                    try await Task.sleep(nanoseconds: debounceNanoseconds)
-                } catch {
-                    return
-                }
-                await MainActor.run {
-                    if pendingAutomaticLoadToken == token {
-                        pendingAutomaticLoadToken = nil
-                    }
+        activeFetch = event
+        fetchError = nil
+        loadIconsTask = Task { @MainActor in
+            defer {
+                if currentLoadToken == token {
+                    activeFetch = nil
+                    loadIconsTask = nil
                 }
             }
-            guard !Task.isCancelled else { return }
-            await fetchIcons(for: appInfo, style: style, token: token, forceRefresh: forceRefresh)
+            do {
+                if event.isAutomatic { try await Task.sleep(nanoseconds: 250_000_000) }
+                try Task.checkCancellation()
+                let results = try await iconManager.getIcons(setPath, style: style, forceRefresh: forceRefresh)
+                guard !Task.isCancelled, currentLoadToken == token else { return }
+                remoteIcons = results
+                hasRequestedIcons = true
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled, currentLoadToken == token else { return }
+                fetchError = error
+                hasRequestedIcons = true
+            }
         }
-    }
-
-    private func cancelPendingAutomaticLoad() {
-        guard pendingAutomaticLoadToken != nil else { return }
-        loadIconsTask?.cancel()
-        currentLoadToken = UUID()
-        pendingAutomaticLoadToken = nil
-        isLoadingIcons = false
-        hasRequestedIcons = false
     }
 
     private func cancelIncompleteIconLoad() {
-        let shouldReset = IconFetchInteractionPolicy.shouldResetRequestAfterLeaving(
-            pendingAutomaticLoad: pendingAutomaticLoadToken != nil,
-            isLoadingIcons: isLoadingIcons
-        )
         loadIconsTask?.cancel()
         currentLoadToken = UUID()
-        pendingAutomaticLoadToken = nil
-        if shouldReset {
-            isLoadingIcons = false
-            hasRequestedIcons = false
-        }
+        loadIconsTask = nil
+        activeFetch = nil
     }
 
     private func handleIconFetchEvent(_ event: IconFetchInteractionEvent) {
         switch IconFetchInteractionPolicy.action(
             for: event,
             automaticallyLoadIcons: automaticallyLoadIcons,
-            hasRequestedIcons: hasRequestedIcons
+            hasRequestedIcons: hasRequestedIcons,
+            requiresExplicitSearch: isSystemApp
         ) {
         case .none:
             return
         case .loadAllowingCache:
-            hasRequestedIcons = true
-            if event.isAutomatic {
-                isLoadingIcons = true
-            }
-            triggerIconFetch(
-                debounceNanoseconds: event.isAutomatic ? 250_000_000 : 0
-            )
+            triggerIconFetch(event)
         case .refreshFromNetwork:
-            hasRequestedIcons = true
-            triggerIconFetch(forceRefresh: true)
+            triggerIconFetch(event, forceRefresh: true)
         }
     }
 
     private func resetRemoteIcons() {
-        loadIconsTask?.cancel()
-        currentLoadToken = UUID()
-        pendingAutomaticLoadToken = nil
-        validIcons = []
-        totalIconsCount = 0
+        cancelIncompleteIconLoad()
+        remoteIcons = []
         fetchError = nil
-        isLoadingIcons = false
         hasRequestedIcons = false
-    }
-
-    private func fetchIcons(for appInfo: AppItem,
-                            style: IconStyle,
-                            token: UUID,
-                            forceRefresh: Bool = false) async {
-        await MainActor.run {
-            if currentLoadToken == token {
-                isLoadingIcons = true
-                fetchError = nil
-            }
-        }
-
-        do {
-            let fetchedIcons = try await iconManager.getIcons(appInfo, style: style, forceRefresh: forceRefresh)
-
-            if Task.isCancelled {
-                await MainActor.run {
-                    if currentLoadToken == token {
-                        isLoadingIcons = false
-                    }
-                }
-                return
-            }
-
-            await MainActor.run {
-                guard currentLoadToken == token else { return }
-                totalIconsCount = fetchedIcons.count
-                validIcons = fetchedIcons
-                fetchError = nil
-                isLoadingIcons = false
-            }
-        } catch is CancellationError {
-            await MainActor.run {
-                if currentLoadToken == token {
-                    isLoadingIcons = false
-                }
-            }
-        } catch {
-            await MainActor.run {
-                if currentLoadToken == token {
-                    fetchError = error.localizedDescription
-                    validIcons = []
-                    totalIconsCount = 0
-                    isLoadingIcons = false
-                }
-            }
-        }
     }
 }

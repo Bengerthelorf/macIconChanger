@@ -30,7 +30,11 @@ for key in (
     "Icon Size", "Light / Dark Icons", "Estimated Monthly Usage", "(%lld remaining)",
     "Remove Crop", "Use Preview Image", "Previous Icon", "Add Alias", "Remove Alias",
     "Show Less", "Restore Canceled", "Show Sidebar", "No items in this filter",
-    "Permission Status", "The selected file is not a valid image.",
+    "Change File Icons…", "Preview Files", "Include subfolders", "Change icons for %lld files?",
+    "Permission Status", "Couldn’t open image", "Choose Another Image…", "The selected file is not a valid image.",
+    "API Settings…", "Retry image for %@", "Retry this image without running another search.",
+    "macOS may prevent changes to this system app.", "%lld results", "Failures only",
+    "Only selected files will change. New files and default apps are unaffected.",
 ):
     for language in languages:
         unit = strings[key]["localizations"][language]["stringUnit"]

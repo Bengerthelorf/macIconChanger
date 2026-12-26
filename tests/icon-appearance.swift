@@ -173,6 +173,11 @@ struct IconAppearancePolicyTests {
             "skipped restores must not advance cached app update metadata"
         )
 
+        expect(RestoreDefaultErrorPolicy.isSystemApp("/System/Applications/Utilities/Terminal.app"), "recognize system utilities")
+        for path in ["/Applications/Pages.app", "/System/Volumes/Data/Applications/Example.app",
+                     "/System/Applications", "/Users/test/System/Applications/Copied.app"] {
+            expect(!RestoreDefaultErrorPolicy.isSystemApp(path), "avoid system warnings for regular targets")
+        }
         let permissionMessage = RestoreDefaultErrorPolicy.friendlyMessage(
             "Failed to remove custom icon file: You don’t have permission."
         )
@@ -189,6 +194,11 @@ struct IconAppearancePolicyTests {
         expect(writableVolume.contains("App Management"), "data volume apps must retain the ordinary access guidance")
         let missingPath = "/Applications/Read-only.app"
         let missingMessage = "ERROR: APP_PATH does not exist: \(missingPath)"
+        let imageMessage = RestoreDefaultErrorPolicy.friendlyMessage(
+            "ERROR: IMAGE_PATH does not exist or is not a file: /tmp/icon_123.png", appPath: "/Applications/Example.app"
+        )
+        expect(imageMessage.contains("prepared icon") && !imageMessage.contains("/tmp/"),
+               "a failed helper transfer must not imply the user's source has disappeared")
         expect(RestoreDefaultErrorPolicy.friendlyMessage(missingMessage, appPath: missingPath) == missingMessage,
                "the target's name must not be used to classify helper errors")
         for raw in [

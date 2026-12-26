@@ -14,12 +14,12 @@ swiftc \
 
 swiftc \
     "$REPO_ROOT/IconChanger/Utilities/"{AppPaths,AppSettings,DiagnosticsLogger,KeychainHelper}.swift \
-    "$REPO_ROOT/IconChanger/Services/"{IconInteractionPolicy,IconImageLoader}.swift \
+    "$REPO_ROOT/IconChanger/Services/"{IconInteractionPolicy,IconImageLoader,SharedTaskPool}.swift \
     "$REPO_ROOT/IconChanger/Config/ConfigurationArchive.swift" \
     "$REPO_ROOT/IconChanger/Models/IconRes.swift" \
     "$REPO_ROOT/tests/icon-display-import.swift" \
     -o "$TEST_ROOT/icon-display-tests"
-"$TEST_ROOT/icon-display-tests" "$REPO_ROOT/Github/icon.png"
+"$TEST_ROOT/icon-display-tests" "$REPO_ROOT/Github/icon.png" "$TEST_ROOT"
 
 swiftc \
     "$REPO_ROOT/IconChanger/Services/MacIconCrop.swift" \

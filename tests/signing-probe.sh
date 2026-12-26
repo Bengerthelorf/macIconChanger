@@ -3,7 +3,7 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PROBE_BUILDER="$REPO_ROOT/scripts/create-signing-probe.sh"
-TEST_DIR="$(mktemp -d)"
+TEST_DIR="$(mktemp -d "${TMPDIR:-/tmp}/iconchanger-signing-probe.XXXXXX")"
 PROBE_PATH="$TEST_DIR/signing-probe"
 
 cleanup() {

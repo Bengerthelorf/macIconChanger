@@ -33,9 +33,9 @@ struct FavoriteImageView: View {
             }
             .task(id: favorite.id) {
                 let url = IconFavoriteManager.shared.getIconURL(for: favorite)
-                if let image = NSImage(contentsOf: url) {
-                    nsimage = image
-                }
+                let image = try? await IconImageLoader.shared.image(for: url)
+                guard !Task.isCancelled else { return }
+                nsimage = image
                 isLoading = false
             }
     }

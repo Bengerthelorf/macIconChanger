@@ -19,7 +19,7 @@ enum RemoteImagePolicy {
     }
 }
 
-class IconRes: Identifiable, Hashable {
+final class IconRes: Identifiable, Hashable, Sendable {
     let appName: String
     let icnsUrl: URL
     let lowResPngUrl: URL

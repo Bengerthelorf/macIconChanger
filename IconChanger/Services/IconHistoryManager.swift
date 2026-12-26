@@ -45,12 +45,11 @@ class IconHistoryManager {
         }
     }
 
-    func addEntry(image: NSImage, for appPath: String, appName: String) {
+    func addEntry(copying preparedPNG: URL, for appPath: String, appName: String) throws {
         let fileName = "\(UUID().uuidString).png"
         let fileURL = Self.historyDirectory.appendingPathComponent(fileName)
-        if IconManager.saveImage(image, atUrl: fileURL) != nil {
-            return // failed to save, skip
-        }
+        // History is independently removable and survives clearing the cache.
+        try FileManager.default.copyItem(at: preparedPNG, to: fileURL)
 
         let entry = IconHistoryEntry(
             id: UUID(),

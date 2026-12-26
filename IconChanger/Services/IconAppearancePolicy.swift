@@ -183,11 +183,19 @@ enum CachedIconRestoreChoice: Equatable, Sendable {
 }
 
 enum RestoreDefaultErrorPolicy {
+    /// A hint, not a write decision. Preserve the user's ability to try.
+    static func isSystemApp(_ path: String) -> Bool {
+        path.hasPrefix("/System/") && !path.hasPrefix("/System/Volumes/Data/") && path.hasSuffix(".app")
+    }
+
     static func friendlyMessage(_ raw: String, appPath: String? = nil) -> String {
         // Helper diagnostics include file names, which can themselves contain words
         // such as "read-only" or "permission denied".
         let detail = appPath.map { raw.replacingOccurrences(of: $0, with: "") } ?? raw
         let lowered = detail.lowercased()
+        if lowered.contains("image_path does not exist or is not a file") {
+            return NSLocalizedString("The helper couldn’t read the prepared icon. Your original image may still be available. Try again and check whether a security tool blocked access.", comment: "Prepared image unavailable to helper")
+        }
         let readOnly = ["read-only", "read only", "erofs"].contains(where: lowered.contains)
         let storageFailure = lowered.contains("resource fork")
         let denied = [
@@ -195,8 +203,7 @@ enum RestoreDefaultErrorPolicy {
             "operation not permitted", "eperm", "eacces", "没有权限", "无权限", "沒有權限"
         ].contains(where: lowered.contains)
         // System/Volumes/Data also contains normal, writable user apps.
-        if let path = appPath, path.hasPrefix("/System/"), !path.hasPrefix("/System/Volumes/Data/"),
-           path.hasSuffix(".app"),
+        if let path = appPath, isSystemApp(path),
            denied || readOnly || storageFailure || lowered.contains("outside an approved application directory") {
             return NSLocalizedString("macOS may restrict changes to this system app. If helper setup is ready, this app may not support custom icons on your macOS version.", comment: "System app modification restriction")
         }

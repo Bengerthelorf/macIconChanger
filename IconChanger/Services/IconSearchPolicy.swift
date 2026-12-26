@@ -1,12 +1,14 @@
 import Foundation
 
-struct IconSearchResult {
+struct IconSearchResult: Sendable {
     let icons: [IconRes]
     let isComplete: Bool
+    let stopsAlternateQueries: Bool
 
-    init(icons: [IconRes], isComplete: Bool = true) {
+    init(icons: [IconRes], isComplete: Bool = true, stopsAlternateQueries: Bool = false) {
         self.icons = icons
-        self.isComplete = isComplete
+        self.isComplete = isComplete && !stopsAlternateQueries
+        self.stopsAlternateQueries = stopsAlternateQueries
     }
 }
 
@@ -130,6 +132,57 @@ enum IconSearchPolicy {
             let longer = left.count < right.count ? right : left
             let firstDifference = shorter.indices.first { shorter[$0] != longer[$0] } ?? shorter.count
             return shorter.dropFirst(firstDifference).elementsEqual(longer.dropFirst(firstDifference + 1))
+        }
+    }
+}
+
+// MARK: - API Error Types
+
+enum APIError: Error, LocalizedError {
+    case rateLimitExceeded(used: Int, limit: Int)
+    case requestTimeout
+    case apiKeyMissing
+    case httpError(statusCode: Int, message: String)
+    case noResults
+    case networkError(String)
+
+    // Another spelling cannot fix an account or service-wide restriction.
+    var stopsAlternateQueries: Bool {
+        switch self {
+        case .rateLimitExceeded, .apiKeyMissing: return true
+        case .httpError(let status, _): return [401, 403, 429].contains(status)
+        default: return false
+        }
+    }
+
+    var isNonRetryable: Bool {
+        switch self {
+        case .rateLimitExceeded, .apiKeyMissing, .noResults:
+            return true
+        case .httpError(let status, _):
+            return (400..<500).contains(status) && status != 408
+        default:
+            return false
+        }
+    }
+
+    var errorDescription: String? {
+        switch self {
+        case .rateLimitExceeded(let used, let limit):
+            return String(format: NSLocalizedString("Monthly API query limit reached (%d/%d). Resets on the 1st of next month.", comment: "API rate limit error"), used, limit)
+        case .requestTimeout:
+            return NSLocalizedString("Request timed out. Check your network connection or increase the timeout in Settings.", comment: "API timeout error")
+        case .apiKeyMissing:
+            return NSLocalizedString("API key not configured. Add your macosicons.com API key in Settings.", comment: "API key missing error")
+        case .httpError(let statusCode, let message):
+            if statusCode == 429 {
+                return NSLocalizedString("Too many requests. The API server is rate-limiting you. Try again later.", comment: "API 429 error")
+            }
+            return String(format: NSLocalizedString("API error (HTTP %d): %@", comment: "API HTTP error"), statusCode, message)
+        case .noResults:
+            return NSLocalizedString("No icons found for this search.", comment: "API no results")
+        case .networkError(let message):
+            return String(format: NSLocalizedString("Network error: %@", comment: "Network error"), message)
         }
     }
 }

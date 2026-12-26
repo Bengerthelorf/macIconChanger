@@ -47,8 +47,10 @@ enum IconFetchInteractionPolicy {
     static func action(
         for event: IconFetchInteractionEvent,
         automaticallyLoadIcons: Bool,
-        hasRequestedIcons: Bool
+        hasRequestedIcons: Bool,
+        requiresExplicitSearch: Bool = false
     ) -> IconFetchInteractionAction {
+        if requiresExplicitSearch && event.isAutomatic { return .none }
         switch event {
         case .viewAppeared:
             return automaticallyLoadIcons && !hasRequestedIcons
@@ -63,13 +65,6 @@ enum IconFetchInteractionPolicy {
         case .userRequestedRefresh:
             return .refreshFromNetwork
         }
-    }
-
-    static func shouldResetRequestAfterLeaving(
-        pendingAutomaticLoad: Bool,
-        isLoadingIcons: Bool
-    ) -> Bool {
-        pendingAutomaticLoad || isLoadingIcons
     }
 }
 
@@ -95,16 +90,18 @@ enum IconApplicationPolicy {
 
 /// Keep the last successful cache until the helper has accepted the new icon.
 enum IconApplicationTransaction {
+    @discardableResult
     static func perform<Prepared>(
         prepare: () throws -> Prepared,
         apply: (Prepared) throws -> Void,
         commit: (Prepared) throws -> Void,
         discard: (Prepared) -> Void
-    ) throws {
+    ) throws -> Prepared {
         let prepared = try prepare()
         do {
             try apply(prepared)
             try commit(prepared)
+            return prepared
         } catch {
             discard(prepared)
             throw error

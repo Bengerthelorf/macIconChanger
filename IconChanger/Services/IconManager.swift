@@ -25,6 +25,7 @@ class IconManager: ObservableObject {
     
     @Published var icons = [(String, String)]()
     @Published var apps: [AppItem] = []
+    @Published private(set) var isRefreshing = false
     @Published var needsSetupCheck: Bool = false
     @Published var iconRefreshTrigger = UUID()
     @Published var isRestoring: Bool = false
@@ -32,6 +33,7 @@ class IconManager: ObservableObject {
     @Published var restoringAppName: String = ""
 
     private var refreshTask: Task<Void, Never>?
+    private var lastScanFinished: ContinuousClock.Instant?
 
     var helperDirectoryURL: URL {
         URL(fileURLWithPath: "/usr/local/lib/iconchanger", isDirectory: true)
@@ -78,24 +80,40 @@ class IconManager: ObservableObject {
         }
     }
 
-    init() {
-        refresh()
-    }
-    
     @objc func refresh() {
+        Task { @MainActor in scheduleRefresh() }
+    }
+
+    @MainActor
+    func refreshOnAppearance() {
+        if AppDiscoveryPolicy.shouldRefreshOnAppearance(inProgress: isRefreshing, lastFinished: lastScanFinished) {
+            scheduleRefresh()
+        }
+    }
+
+    @MainActor
+    private func scheduleRefresh() {
+        let replacingActiveScan = refreshTask != nil
         refreshTask?.cancel()
-        refreshTask = Task {
-            try? await Task.sleep(nanoseconds: 150_000_000) // debounce
+        isRefreshing = true
+        let grantedRoots = FolderPermission.shared.permissions.map(\.bookmarkedURL)
+        refreshTask = Task.detached(priority: .userInitiated) { [self] in
+            // Only coalesce repeated requests. Launch and individual refreshes start immediately.
+            if replacingActiveScan { try? await Task.sleep(nanoseconds: 150_000_000) }
             guard !Task.isCancelled else { return }
-            let sortedApps = loadAppItems()
+            let sortedApps = loadAppItems(grantedRoots: grantedRoots)
             guard !Task.isCancelled else { return }
             await MainActor.run {
-                self.apps = sortedApps
+                guard !Task.isCancelled else { return }
+                apps = sortedApps
+                refreshTask = nil
+                lastScanFinished = .now
+                isRefreshing = false
             }
         }
     }
     
-    func loadAppItems() -> [AppItem] {
+    private func loadAppItems(grantedRoots: [URL]) -> [AppItem] {
         if UIReviewMode.isEnabled {
             return ["/System/Applications/Notes.app", "/System/Applications/Mail.app", "/System/Applications/Calendar.app", "/Applications/Safari.app", "/Applications/Arc.app"]
                 .compactMap { path in
@@ -110,6 +128,7 @@ class IconManager: ObservableObject {
                 }
                 .sorted { $0.name < $1.name }
         }
+        guard !Task.isCancelled else { return [] }
         let diagnosticsContext = DiagnosticsContext(
             operation: .discovery,
             source: .system
@@ -120,7 +139,7 @@ class IconManager: ObservableObject {
             phase: "app_discovery.start",
             context: diagnosticsContext,
             details: [
-                "folder_permission_count": String(FolderPermission.shared.permissions.count)
+                "folder_permission_count": String(grantedRoots.count)
             ]
         )
         var launchpadApps: [AppItem] = []
@@ -131,7 +150,7 @@ class IconManager: ObservableObject {
             let dbApps = try helper.getAllAppInfos()
             launchpadCount = dbApps.count
             launchpadApps = dbApps.compactMap { entry in
-                guard let discovery = AppDiscoveryPolicy.application(at: entry.url) else { return nil }
+                guard !Task.isCancelled, let discovery = AppDiscoveryPolicy.application(at: entry.url) else { return nil }
                 return AppItem(name: entry.name, url: entry.url, originalAppInfo: entry, discovery: discovery)
             }
             diagnostics.log(
@@ -150,7 +169,9 @@ class IconManager: ObservableObject {
             )
         }
         
-        let localApps = scanLocalApps(diagnosticsContext: diagnosticsContext)
+        guard !Task.isCancelled else { return [] }
+        let localApps = scanLocalApps(grantedRoots: grantedRoots, diagnosticsContext: diagnosticsContext)
+        guard !Task.isCancelled else { return [] }
 
         let result = AppDiscoveryPolicy.uniqueByPath(launchpadApps + localApps, path: \.comparisonPath)
             .sorted {
@@ -171,13 +192,12 @@ class IconManager: ObservableObject {
         return result
     }
     
-    private func scanLocalApps(diagnosticsContext: DiagnosticsContext) -> [AppItem] {
+    private func scanLocalApps(grantedRoots: [URL], diagnosticsContext: DiagnosticsContext) -> [AppItem] {
         let standardRoots = [
             URL(fileURLWithPath: "/Applications", isDirectory: true),
             FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications", isDirectory: true),
             URL(fileURLWithPath: "/System/Applications", isDirectory: true),
         ].filter { FileManager.default.isReadableFile(atPath: $0.path) }
-        let grantedRoots = FolderPermission.shared.permissions.map(\.bookmarkedURL)
         let roots = grantedRoots + standardRoots
         let discovered = AppDiscoveryPolicy.scan(roots: roots) { [diagnostics] url, error in
             diagnostics.log(
@@ -585,9 +605,13 @@ class IconManager: ObservableObject {
             try ensureSetupCompleted(for: app)
             diagnostics.log(.step, phase: "setup_check.finish", context: context)
             let cache = IconCacheManager.shared
-            try IconApplicationTransaction.perform(
+            // The cache candidate is already a full-resolution PNG. Keep it
+            // alive through helper verification and reuse it for history.
+            let applied = try IconApplicationTransaction.perform(
                 prepare: { try cache.prepareIcon(image: image, for: appPath, appName: app.name) },
-                apply: { _ in try self.applyIcon(image, to: app, diagnosticsContext: context) },
+                apply: { prepared in
+                    try self.runHelperTool(appPath: appPath, imagePath: prepared.url.path, diagnosticsContext: context)
+                },
                 commit: { try cache.commitPreparedIcon($0) },
                 discard: { cache.discardPreparedIcon($0) }
             )
@@ -596,12 +620,14 @@ class IconManager: ObservableObject {
 
             if IconApplicationPolicy.shouldRecordHistory(source: source) {
                 diagnostics.log(.step, phase: "history_write.start", context: context)
-                IconHistoryManager.shared.addEntry(
-                    image: image,
-                    for: appPath,
-                    appName: app.name
-                )
-                diagnostics.log(.step, phase: "history_write.finish", context: context)
+                do {
+                    try IconHistoryManager.shared.addEntry(copying: applied.url, for: appPath, appName: app.name)
+                    diagnostics.log(.step, phase: "history_write.finish", context: context)
+                } catch {
+                    // The icon has already changed. Do not report the write as a failure.
+                    diagnostics.log(.failure, phase: "history_write.failed", context: context,
+                                    details: DiagnosticsLogger.errorDetails(error))
+                }
             }
 
             Task { @MainActor in
@@ -862,7 +888,8 @@ class IconManager: ObservableObject {
                 )
                 if let restoredContext = try applyBestCachedIcon(
                     for: app,
-                    diagnosticsContext: appContext
+                    diagnosticsContext: appContext,
+                    refreshImmediately: false
                 ) {
                     result.restored += 1
                     auditLog(
@@ -933,7 +960,8 @@ class IconManager: ObservableObject {
 
     private func applyBestCachedIcon(
         for app: AppItem,
-        diagnosticsContext: DiagnosticsContext
+        diagnosticsContext: DiagnosticsContext,
+        refreshImmediately: Bool = true
     ) throws -> DiagnosticsContext? {
         let appPath = app.url.universalPath()
         let cache = IconCacheManager.shared.getIconCache(for: appPath)
@@ -1017,39 +1045,16 @@ class IconManager: ObservableObject {
         ) {
             IconCacheManager.shared.updateTimestamp(for: appPath)
         }
-        Task { @MainActor in
-            AppIconCache.shared.remove(for: app.url)
-            self.iconRefreshTrigger = UUID()
+        // restoreAllCachedIcons publishes one refresh after the whole batch.
+        if refreshImmediately {
+            Task { @MainActor in
+                AppIconCache.shared.remove(for: app.url)
+                self.iconRefreshTrigger = UUID()
+            }
         }
         return restoredContext
     }
     
-    func getIconInPath(_ url: URL) -> [URL] {
-        let resourcesURL = url.appendingPathComponent("Contents").appendingPathComponent("Resources")
-        let files = (try? FileManager.default.contentsOfDirectory(atPath: resourcesURL.path)) ?? [String]()
-        let icnsFiles = files.filter { $0.hasSuffix(".icns") }
-
-        let plistURL = url.appendingPathComponent("Contents").appendingPathComponent("Info.plist")
-        var primaryIconName: String? = nil
-        if let plist = NSDictionary(contentsOf: plistURL) as? [String: Any] {
-            if var iconFile = plist["CFBundleIconFile"] as? String {
-                if !iconFile.hasSuffix(".icns") {
-                    iconFile += ".icns"
-                }
-                primaryIconName = iconFile
-            }
-        }
-
-        let sorted = icnsFiles.sorted { a, b in
-            let aIsPrimary = (a == primaryIconName)
-            let bIsPrimary = (b == primaryIconName)
-            if aIsPrimary != bIsPrimary { return aIsPrimary }
-            return a.localizedStandardCompare(b) == .orderedAscending
-        }
-
-        return sorted.map { resourcesURL.appendingPathComponent($0) }
-    }
-
     // MARK: - Squircle Jail Escape (macOS Tahoe)
 
     /// Gets the primary bundled icon file URL for an app by reading CFBundleIconFile from Info.plist.
@@ -1072,11 +1077,20 @@ class IconManager: ObservableObject {
 
     /// Checks if an app currently has a custom icon set (via extended attributes).
     func hasCustomIcon(app: AppItem) -> Bool {
-        let appPath = app.url.universalPath()
+        let appPath = app.id
         let finderInfoName = "com.apple.FinderInfo"
         var finderInfo = [UInt8](repeating: 0, count: 32)
         let size = getxattr(appPath, finderInfoName, &finderInfo, 32, 0, 0)
         return size > 0 && (finderInfo[8] & 0x04 != 0)
+    }
+
+    func customizedPaths(for items: [AppItem]) async -> Set<String> {
+        var paths = Set<String>()
+        for item in items {
+            guard !Task.isCancelled else { return [] }
+            if hasCustomIcon(app: item) { paths.insert(item.id) }
+        }
+        return paths
     }
 
     /// Escapes the squircle jail for a single app by re-applying its own bundled icon as a custom icon.
@@ -1088,6 +1102,14 @@ class IconManager: ObservableObject {
                           userInfo: [NSLocalizedDescriptionKey: "Could not find the bundled icon for \(app.name)."])
         }
 
+        try applyBundledIcon(iconURL, for: app)
+        Task { @MainActor in
+            AppIconCache.shared.remove(for: app.url)
+            self.iconRefreshTrigger = UUID()
+        }
+    }
+
+    private func applyBundledIcon(_ iconURL: URL, for app: AppItem) throws {
         let context = DiagnosticsContext(
             operation: .replace,
             appName: app.name,
@@ -1105,11 +1127,6 @@ class IconManager: ObservableObject {
 
         auditLog(operation: "escape_squircle", appName: app.name, appPath: app.url.universalPath())
         logger.log("Escaped squircle jail for \(app.name)")
-
-        Task { @MainActor in
-            AppIconCache.shared.remove(for: app.url)
-            self.iconRefreshTrigger = UUID()
-        }
     }
 
     /// Escapes the squircle jail for all apps that don't already have a custom icon.
@@ -1120,7 +1137,9 @@ class IconManager: ObservableObject {
         let currentApps: [AppItem] = await MainActor.run { apps }
         let appList: [AppItem]
         if currentApps.isEmpty {
-            let loaded = loadAppItems()
+            let roots = await MainActor.run { FolderPermission.shared.permissions.map(\.bookmarkedURL) }
+            let loaded = loadAppItems(grantedRoots: roots)
+            try Task.checkCancellation()
             await MainActor.run { apps = loaded }
             appList = loaded
         } else {
@@ -1144,13 +1163,13 @@ class IconManager: ObservableObject {
                 continue
             }
 
-            guard getBundledIconURL(for: app) != nil else {
+            guard let iconURL = getBundledIconURL(for: app) else {
                 skipped += 1
                 continue
             }
 
             do {
-                try escapeSquircleJail(for: app)
+                try applyBundledIcon(iconURL, for: app)
                 processed += 1
             } catch {
                 logger.error("Failed to escape squircle jail for \(app.name): \(error.localizedDescription)")
@@ -1158,11 +1177,24 @@ class IconManager: ObservableObject {
             }
         }
 
+        if processed > 0 {
+            await MainActor.run {
+                AppIconCache.shared.removeAll()
+                iconRefreshTrigger = UUID()
+            }
+        }
         return (processed, skipped, failures)
     }
 
     func getIcons(_ app: AppItem, style: IconStyle = .all, forceRefresh: Bool = false) async throws -> [IconRes] {
         if UIReviewMode.isEnabled {
+            switch ProcessInfo.processInfo.environment["ICONCHANGER_UI_REVIEW_SEARCH"] {
+            case "empty": return []
+            case "missingKey": throw APIError.apiKeyMissing
+            case "slow": try await Task.sleep(nanoseconds: 3_000_000_000)
+            case "refreshError" where forceRefresh: throw APIError.requestTimeout
+            default: break
+            }
             return (1...18).compactMap { index in
                 IconRes(appName: app.name + " \(index)",
                         icnsUrl: URL(string: "https://ui-review.invalid/\(index).icns")!,
@@ -1186,6 +1218,7 @@ class IconManager: ObservableObject {
         let result = try await IconSearchCoordinator.fetch(queries: queries, extendedSearch: extendedSearch) { query in
             try await MyQueryRequestController.shared.sendRequest(query, style: style)
         }
+        try Task.checkCancellation()
         if result.isComplete {
             cache.cacheIcons(result.icons, queries: queries, style: style.rawValue, extendedSearch: extendedSearch)
         }

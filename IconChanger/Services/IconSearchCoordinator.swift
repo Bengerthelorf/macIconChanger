@@ -29,11 +29,17 @@ enum IconSearchCoordinator {
                 isComplete = isComplete && response.isComplete
                 let results = IconSearchPolicy.rankAndDeduplicate(response.icons, queries: [query])
                 icons.append(contentsOf: results)
+                // A later page can hit a quota even when the first page succeeded.
+                if response.stopsAlternateQueries { break }
                 if !extendedSearch && IconSearchPolicy.hasStrongMatch(results, query: query) { break }
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
                 if firstError == nil { firstError = error }
+                if let error = error as? APIError, error.stopsAlternateQueries {
+                    firstError = error
+                    break
+                }
             }
         }
         try Task.checkCancellation()

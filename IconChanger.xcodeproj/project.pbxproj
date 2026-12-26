@@ -70,6 +70,7 @@
 		C6222E042F5B61260004A1D8 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = C6222E032F5B61260004A1D8 /* Localizable.xcstrings */; };
 		C66396BF2F0EAD0C006729FC /* AppItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = C66396BE2F0EAD0C006729FC /* AppItem.swift */; };
 		C6E571DA2EA2319C00EC9E5E /* IconImageLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6E571D92EA2319C00EC9E5E /* IconImageLoader.swift */; };
+		913ED9C701565C6CB5BC401A /* SharedTaskPool.swift in Sources */ = {isa = PBXBuildFile; fileRef = 913ED9C701565C6CB5BC401B /* SharedTaskPool.swift */; };
 		9E409D184D0BFA7ACC289C3A /* KeychainHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 322513C7E4692CC3A6193007 /* KeychainHelper.swift */; };
 		A20000APIKEY0002 /* APIKeyManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000APIKEY0001 /* APIKeyManager.swift */; };
 		A40000DIAGLOG0002 /* DiagnosticsLogger.swift in Sources */ = {isa = PBXBuildFile; fileRef = A40000DIAGLOG0001 /* DiagnosticsLogger.swift */; };
@@ -168,6 +169,7 @@
 		C6222E032F5B61260004A1D8 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		C66396BE2F0EAD0C006729FC /* AppItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppItem.swift; sourceTree = "<group>"; };
 		C6E571D92EA2319C00EC9E5E /* IconImageLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IconImageLoader.swift; sourceTree = "<group>"; };
+		913ED9C701565C6CB5BC401B /* SharedTaskPool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedTaskPool.swift; sourceTree = "<group>"; };
 		322513C7E4692CC3A6193007 /* KeychainHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainHelper.swift; sourceTree = "<group>"; };
 		A20000APIKEY0001 /* APIKeyManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIKeyManager.swift; sourceTree = "<group>"; };
 		A40000DIAGLOG0001 /* DiagnosticsLogger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticsLogger.swift; sourceTree = "<group>"; };
@@ -329,6 +331,7 @@
 				A61011160000000200000001 /* IconSearchPolicy.swift */,
 				A61011160000000100000001 /* AppDiscoveryPolicy.swift */,
 				C6E571D92EA2319C00EC9E5E /* IconImageLoader.swift */,
+				913ED9C701565C6CB5BC401B /* SharedTaskPool.swift */,
 				908A790A281A128700951B15 /* Request.swift */,
 				A20000010311000200000001 /* IconHistoryManager.swift */,
 				A20000010311000200000002 /* IconFavoriteManager.swift */,
@@ -564,6 +567,7 @@
 				A30000420000000100000002 /* IconCropWell.swift in Sources */,
 				684311E1DAA0EE528A75D6B4 /* SetAliasNameView.swift in Sources */,
 				C6E571DA2EA2319C00EC9E5E /* IconImageLoader.swift in Sources */,
+				913ED9C701565C6CB5BC401A /* SharedTaskPool.swift in Sources */,
 				2FC1318B2D8FB37B00F60B19 /* AppDelegate.swift in Sources */,
 				68431F5F90EFAE60C30EF968 /* AliasNameCore.swift in Sources */,
 				684313DDC8758B6A23980300 /* PermissionRequest.swift in Sources */,

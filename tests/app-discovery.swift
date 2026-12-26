@@ -2,7 +2,17 @@ import Foundation
 
 @main
 enum AppDiscoveryTests {
-    static func main() throws {
+    static func main() async throws {
+        let now = ContinuousClock.now
+        require(!AppDiscoveryPolicy.shouldRefreshOnAppearance(inProgress: true, lastFinished: nil),
+                "opening a window must not cancel the launch scan")
+        require(AppDiscoveryPolicy.shouldRefreshOnAppearance(inProgress: false, lastFinished: nil),
+                "an uninitialized window still needs a scan")
+        require(!AppDiscoveryPolicy.shouldRefreshOnAppearance(inProgress: false, lastFinished: now, now: now),
+                "the new window must reuse a just-finished launch scan")
+        require(AppDiscoveryPolicy.shouldRefreshOnAppearance(inProgress: false, lastFinished: now, now: now + .seconds(2)),
+                "reopening the window later should discover newly installed apps")
+
         let fileManager = FileManager.default
         let fixture = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
         let root = fixture.appendingPathComponent("Applications")
@@ -24,6 +34,17 @@ enum AppDiscoveryTests {
         try Data().write(to: fake)
         try fileManager.createDirectory(at: malformed, withIntermediateDirectories: false)
         try fileManager.createSymbolicLink(at: symlink, withDestinationURL: app)
+
+        let resources = app.appendingPathComponent("Contents/Resources")
+        try fileManager.createDirectory(at: resources, withIntermediateDirectories: true)
+        for name in ["Icon10.icns", "Icon2.icns", "Primary.ICNS", "image.png"] {
+            try Data().write(to: resources.appendingPathComponent(name))
+        }
+        let icons = await AppDiscoveryPolicy.bundledIcons(in: app)
+        require(icons.map(\.lastPathComponent) == ["Primary.ICNS", "Icon2.icns", "Icon10.icns"],
+                "prefer the declared icon and include uppercase ICNS files in natural order")
+        let directoryIcons = await AppDiscoveryPolicy.bundledIcons(in: root)
+        require(directoryIcons.isEmpty, "ordinary folders do not have application resources")
 
         var failures: [URL] = []
         let found = AppDiscoveryPolicy.scan(roots: [root, nested, missing]) { url, _ in
@@ -58,15 +79,21 @@ enum AppDiscoveryTests {
         let appComparisonPath = AppDiscoveryPolicy.comparisonPath(for: app)
         let metadata = found.first { $0.comparisonPath == appComparisonPath }!
         let fields = ["Renamed", "Workspace Editor"] + metadata.names
+        let entry = AppSidebarSearchEntry(names: fields, alias: "Édition", path: app.path)
         let queries = [" Café  \n 示  ", "EDITOR com.example.fixture", "Fixture Workspace", app.path]
         for query in queries {
-            require(AppSidebarQuery(query).matches(fields: fields, path: app.path),
+            require(AppSidebarQuery(query).matches(entry),
                     "localized display name, alias, bundle identifier and full paths can match: \(query)")
         }
-        require(!AppSidebarQuery("Workspace unrelated").matches(fields: fields, path: app.path),
+        require(!AppSidebarQuery("Workspace unrelated").matches(entry),
                 "every search term must match")
+        require(AppSidebarQuery("ＥＤＩＴＩＯＮ café 示例").matches(entry), "aliases, accents and width variants")
+        require(!AppSidebarQuery("workspacerenamed").matches(entry), "partial words cannot span names")
+        let folder = AppSidebarSearchEntry(names: ["Project.v2"], alias: nil, path: "/tmp/Project.v2")
+        require(!AppSidebarQuery("tmp").matches(folder) && AppSidebarQuery("/tmp/").matches(folder),
+                "only explicit path searches match parent folders")
         require(AppSidebarQuery("   \n ").isEmpty, "blank search leaves the category unfiltered")
-        require(AppSidebarQuery("project.v2").matches(fields: ["Project.v2"], path: "/tmp/Project.v2"),
+        require(AppSidebarQuery("project.v2").matches(folder),
                 "dotted folder names retain their suffix")
         print("PASS: app discovery validates candidates, merges roots and searches indexed names")
     }
@@ -83,6 +110,7 @@ enum AppDiscoveryTests {
             "CFBundleDisplayName": "Café 示例",
             "CFBundleName": "Fixture",
             "CFBundlePackageType": "APPL",
+            "CFBundleIconFile": "Primary",
             "CFBundleExecutable": "Fixture"
         ]
         let data = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)

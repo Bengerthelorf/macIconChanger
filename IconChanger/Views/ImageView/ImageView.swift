@@ -13,11 +13,42 @@ struct ImageView: View {
     @State var isLoading: Bool = true
     @State private var savingFavorite = false
     
-    var onStatusUpdate: ((Bool) -> Void)? = nil
+    @State private var retryCount = 0
 
     var onFavorite: ((NSImage) -> Void)? = nil
 
     var body: some View {
+        Group {
+            if !isLoading && preview == nil {
+                Button {
+                    isLoading = true
+                    retryCount += 1
+                } label: {
+                    VStack(spacing: 5) {
+                        Image(systemName: "arrow.clockwise").font(.title3)
+                        Text("Retry").font(.caption)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("Retry image for \(icon.appName)"))
+                .help("Retry this image without running another search.")
+            } else {
+                thumbnail
+            }
+        }
+        .task(id: retryCount) {
+            guard preview == nil, isLoading else { return }
+            let image = try? await IconImageLoader.shared.image(for: icon.lowResPngUrl, retry: retryCount > 0)
+            guard !Task.isCancelled else { return }
+            preview = image
+            isLoading = false
+        }
+    }
+
+    private var thumbnail: some View {
         ImageViewCore(
             nsimage: $preview,
             setPath: setPath,
@@ -50,27 +81,6 @@ struct ImageView: View {
                 Divider()
 
                 AppearanceIconContextMenuItems(image: preview, app: setPath, originalURL: icon.icnsUrl)
-            }
-            .task(id: icon.id) {
-                do {
-                    isLoading = true
-                    let iconUrl = icon.lowResPngUrl
-
-                    let image = try await IconImageLoader.shared.image(for: iconUrl)
-
-                    guard !Task.isCancelled else { return }
-                    await MainActor.run {
-                        preview = image
-                        isLoading = false
-                        onStatusUpdate?(image != nil)
-                    }
-                } catch {
-                    guard !Task.isCancelled else { return }
-                    await MainActor.run {
-                        isLoading = false
-                        onStatusUpdate?(false)
-                    }
-                }
             }
     }
 }

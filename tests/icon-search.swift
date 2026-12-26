@@ -180,6 +180,23 @@ struct IconSearchTests {
         let partial = try await request("Arc")
         expect(partial.icons.map(\.appName) == ["Arc"] && !partial.isComplete && log.map(\.page) == [1, 2], "preserves earlier results and marks them incomplete if a later page fails")
 
+        for status in [401, 403, 429, 503] {
+            useFixture { request in
+                if request.query == "browser" { return (200, ["hits": [hit("Browser")]]) }
+                return request.page == 1
+                    ? (200, ["hits": [hit("Arc")], "totalPages": 2])
+                    : (status, ["message": "Fixture interruption"])
+            }
+            let combined = try await IconSearchCoordinator.fetch(queries: ["arc", "browser"], extendedSearch: true) {
+                try await request($0)
+            }
+            let canContinue = status == 503
+            expect(log.map(\.query) == (canContinue ? ["arc", "arc", "browser"] : ["arc", "arc"]),
+                   "page two HTTP \(status) must respect account-wide limits across aliases")
+            expect(!combined.isComplete && combined.icons.map(\.appName) == (canContinue ? ["Arc", "Browser"] : ["Arc"]),
+                   "page two HTTP \(status) must preserve useful results without caching a partial search")
+        }
+
         UserDefaults.standard.set(1, forKey: "apiMonthlyLimit")
         useFixture { _ in (200, ["hits": []]) }
         do {

@@ -32,6 +32,27 @@ enum SearchCoordinatorTests {
             return IconSearchResult(icons: [hit])
         }
         precondition(calls == ["wechat"], "Basic search should stop once it has usable results")
+        for problem in [APIError.apiKeyMissing, .rateLimitExceeded(used: 5, limit: 5),
+                        .httpError(statusCode: 401, message: ""), .httpError(statusCode: 403, message: ""),
+                        .httpError(statusCode: 429, message: "")] {
+            calls = []
+            do {
+                _ = try await IconSearchCoordinator.fetch(queries: queries, extendedSearch: true) { query in
+                    calls.append(query)
+                    throw problem
+                }
+                fatalError("An account-wide failure should be delivered to the user")
+            } catch let error as APIError {
+                precondition(calls.count == 1 && error.stopsAlternateQueries, "do not spend more queries after account errors")
+            }
+        }
+        calls = []
+        let limited = try await IconSearchCoordinator.fetch(queries: ["wechat", "微信", "alternate"], extendedSearch: true) { query in
+            calls.append(query)
+            if query != "wechat" { throw APIError.rateLimitExceeded(used: 5, limit: 5) }
+            return IconSearchResult(icons: [hit])
+        }
+        precondition(!limited.isComplete && limited.icons == [hit] && calls.count == 2)
         calls = []
         let suggestions = try await IconSearchCoordinator.fetch(queries: ["notes", "apple notes"], extendedSearch: false) { query in
             calls.append(query)

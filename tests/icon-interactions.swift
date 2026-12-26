@@ -79,27 +79,14 @@ enum IconInteractionTests {
             IconFetchInteractionPolicy.defaultAutomaticallyLoadIcons,
             "automatic icon loading must default to enabled"
         )
-        assertTrue(
-            IconFetchInteractionPolicy.shouldResetRequestAfterLeaving(
-                pendingAutomaticLoad: true,
-                isLoadingIcons: false
-            ),
-            "leaving during the automatic debounce must allow a later reload"
-        )
-        assertTrue(
-            IconFetchInteractionPolicy.shouldResetRequestAfterLeaving(
-                pendingAutomaticLoad: false,
-                isLoadingIcons: true
-            ),
-            "leaving during a request must allow a later reload"
-        )
-        assertFalse(
-            IconFetchInteractionPolicy.shouldResetRequestAfterLeaving(
-                pendingAutomaticLoad: false,
-                isLoadingIcons: false
-            ),
-            "completed results must remain requested when the view leaves"
-        )
+        for event in [IconFetchInteractionEvent.viewAppeared, .styleChanged] {
+            assertEqual(IconFetchInteractionPolicy.action(
+                for: event, automaticallyLoadIcons: true, hasRequestedIcons: false, requiresExplicitSearch: true
+            ), .none, "system app browsing should not use the search allowance")
+        }
+        assertEqual(IconFetchInteractionPolicy.action(
+            for: .userRequestedLoad, automaticallyLoadIcons: true, hasRequestedIcons: false, requiresExplicitSearch: true
+        ), .loadAllowingCache, "explicit system app searches should still use the cache")
         assertEqual(
             IconRemoteRequestPolicy.normalizedAPIKey("  usable-key \n"),
             "usable-key",
