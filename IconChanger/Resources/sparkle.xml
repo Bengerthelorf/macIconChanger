@@ -4,6 +4,27 @@
     <channel>
         <title>IconChanger</title>
         <item>
+                    <title>Version 1.5.1</title>
+                    <link>https://github.com/Bengerthelorf/macIconChanger</link>
+                    <sparkle:version>5010501900000</sparkle:version>
+                    <sparkle:shortVersionString>1.5.1</sparkle:shortVersionString>
+                    <pubDate>Sat, 26 Dec 2026 20:29:01 +0000</pubDate>
+                    <enclosure url="https://github.com/Bengerthelorf/macIconChanger/releases/download/v1.5.1/IconChanger.dmg"
+                    sparkle:edSignature="8EBHbnOANchgsJL14qDLvGJVu3QiqzXtyTWGwK3mBRR3lSkZFDD/S2hwlwsvJ4J2xPXEVirXnyW5srPmjXQACg==" length="10870072"
+                    type="application/octet-stream"/>
+                    <description>
+                        <![CDATA[
+                    <h2>Version 1.5.1</h2>
+                    <ul>
+                        <li><strong>Fixed:</strong> Include files in previews when macOS reports the folder under /private</li>
+                        <li><strong>New:</strong> Preview, apply and undo file icon changes by extension in a selected folder</li>
+                        <li><strong>Perf:</strong> Load icon previews faster and retry failed images without repeating a search</li>
+                        <li><strong>New:</strong> Give IconChanger a dark app icon that follows macOS appearance</li>
+                    </ul>
+                        ]]>
+                    </description>
+                </item>
+        <item>
                     <title>Version 1.5.1-rc.1</title>
                     <link>https://github.com/Bengerthelorf/macIconChanger</link>
                     <sparkle:version>5010501700100</sparkle:version>
