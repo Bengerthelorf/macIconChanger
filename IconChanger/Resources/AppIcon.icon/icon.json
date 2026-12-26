@@ -1,0 +1,86 @@
+{
+  "fill-specializations": [
+    {
+      "value": {
+        "linear-gradient": [
+          "srgb:0.54510,0.37647,1.00000,1.00000",
+          "srgb:0.83922,0.09804,0.86275,1.00000"
+        ]
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": "automatic"
+    }
+  ],
+  "groups": [
+    {
+      "name": "Icon grid",
+      "layers": [
+        {
+          "name": "Guides",
+          "image-name": "Guides.svg",
+          "glass": false,
+          "opacity-specializations": [
+            {
+              "value": 0.33
+            },
+            {
+              "appearance": "dark",
+              "value": 0.44
+            }
+          ]
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0
+      },
+      "specular": false,
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    },
+    {
+      "name": "Tile",
+      "layers": [
+        {
+          "name": "Tile",
+          "image-name": "Tile.svg",
+          "fill-specializations": [
+            {
+              "value": {
+                "linear-gradient": [
+                  "srgb:0.84314,0.70196,1.00000,1.00000",
+                  "srgb:1.00000,0.51765,0.97647,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "srgb:0.56078,0.33725,1.00000,1.00000",
+                  "srgb:0.83922,0.06275,0.81176,1.00000"
+                ]
+              }
+            }
+          ],
+          "glass": true
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.45
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.14
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}
