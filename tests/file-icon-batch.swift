@@ -22,6 +22,15 @@ struct FileIconBatchTests {
             precondition(FileIconBatch.normalizedExtension(bad) == nil)
         }
         precondition(FileIconBatch.normalizedExtension(" .TAR.GZ ") == "tar.gz")
+        // Exercise the system alias even when the test fixture lives on an external disk.
+        let varRoot = URL(fileURLWithPath: "/var", isDirectory: true).standardizedFileURL
+        let privateEntry = URL(fileURLWithPath: "/private/var/folders", isDirectory: true)
+        let pathInVar = FileIconBatch.previewPath(for: privateEntry, rootComponents: varRoot.pathComponents)
+        precondition(pathInVar?.url.path == privateEntry.resolvingSymlinksInPath().path)
+        precondition(pathInVar?.relativePath == "folders", "the system alias must not add another directory")
+        let sibling = root.appendingPathComponent("Selected-other/outside.pdf")
+        precondition(FileIconBatch.previewPath(for: sibling, rootComponents: folder.pathComponents) == nil)
+        precondition(FileIconBatch.previewPath(for: folder, rootComponents: folder.pathComponents) == nil)
         let first = try makeFile("Report 100% 中文.PDF")
         let second = try makeFile("nested/second.pdf")
         let excluded = try makeFile("excluded.pdf")
@@ -38,7 +47,8 @@ struct FileIconBatchTests {
         precondition(NSWorkspace.shared.setIcon(image, forFile: original.path, options: []))
         precondition(payload.withUnsafeBytes { setxattr(fork.path, "com.apple.ResourceFork", $0.baseAddress, $0.count, 0, 0) } == 0)
         let single = try await FileIconBatch.preview(in: folder, extension: ".pdf", recursive: false)
-        precondition(Set(single.items.map(\.url)) == [first, excluded], "\(single.items.map(\.relativePath))")
+        precondition(Set(single.items.map(\.url)) == [first, excluded],
+                     "unexpected preview: \(single.items.map(\.relativePath)), skipped: \(single.skipped)")
         let compressed = try await FileIconBatch.preview(in: folder, extension: "tar.gz", recursive: true)
         precondition(compressed.items.map(\.url) == [archive])
         let images = try await FileIconBatch.preview(in: folder, extension: ".dmg", recursive: false)

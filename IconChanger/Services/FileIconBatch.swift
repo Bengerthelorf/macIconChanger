@@ -68,6 +68,16 @@ struct FileIconBatch {
         try scan(in: folder, input: input, recursive: recursive)
     }
 
+    // Foundation can enumerate /var and /tmp using their /private paths.
+    // Standardize both sides before computing the relative path. Resolving
+    // links on the entry here would hide redirects from the snapshot check.
+    static func previewPath(for entry: URL, rootComponents: [String]) -> (url: URL, relativePath: String)? {
+        let url = entry.standardizedFileURL
+        let parts = url.pathComponents
+        guard parts.count > rootComponents.count, parts.starts(with: rootComponents) else { return nil }
+        return (url, parts.dropFirst(rootComponents.count).joined(separator: "/"))
+    }
+
     private static func scan(in folder: URL, input: String, recursive: Bool) throws -> Self {
         let scoped = folder.startAccessingSecurityScopedResource()
         defer { if scoped { folder.stopAccessingSecurityScopedResource() } }
@@ -88,14 +98,14 @@ struct FileIconBatch {
         guard let entries = FileManager.default.enumerator(
             at: root, includingPropertiesForKeys: [.isDirectoryKey, .isPackageKey, .isSymbolicLinkKey],
             options: options, errorHandler: { url, error in
-                if url.path == root.path { rootError = error; return false }
+                if url.standardizedFileURL.path == root.path { rootError = error; return false }
                 skipped += 1
                 return true
             }
         ) else { throw CocoaError(.fileReadNoPermission) }
 
         var items: [Item] = []
-        let rootDepth = root.pathComponents.count
+        let rootComponents = root.pathComponents
         let suffix = "." + ext
         for case let url as URL in entries {
             try Task.checkCancellation()
@@ -106,9 +116,9 @@ struct FileIconBatch {
                 continue
             }
             guard values.isDirectory == false, url.lastPathComponent.lowercased().hasSuffix(suffix) else { continue }
-            guard let stamp = snapshot(url, expectingIcon: false) else { skipped += 1; continue }
-            let relative = url.pathComponents.dropFirst(rootDepth).joined(separator: "/")
-            items.append(Item(url: url, relativePath: relative, stamp: stamp))
+            guard let path = previewPath(for: url, rootComponents: rootComponents),
+                  let stamp = snapshot(path.url, expectingIcon: false) else { skipped += 1; continue }
+            items.append(Item(url: path.url, relativePath: path.relativePath, stamp: stamp))
         }
         if let rootError { throw rootError }
         try Task.checkCancellation()
