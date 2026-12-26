@@ -50,7 +50,43 @@ private struct IconSearch: ViewModifier {
     }
 }
 
+private struct SidebarTarget: Identifiable {
+    let item: AppItem
+    let isFolder: Bool
+    let search: AppSidebarSearchEntry
+    var id: String { item.id }
+
+    func matches(_ filter: AppFilter, customizedPaths: Set<String>, dockLayout: DockLayout) -> Bool {
+        switch filter {
+        case .all: return true
+        case .dock: return !isFolder && dockLayout.allPaths.contains(item.comparisonPath)
+        case .customized: return customizedPaths.contains(id)
+        case .notCustomized: return !customizedPaths.contains(id)
+        case .folders: return isFolder
+        }
+    }
+
+    static func build(apps: [AppItem], folders: [AppItem]) async -> [Self] {
+        let aliases = Dictionary(uniqueKeysWithValues: AliasNames.getAll().map { ($0.appName, $0.aliasName) })
+        let removed = UserDefaults.standard.stringArray(forKey: "RemovedDefaultAliases") ?? []
+        var seen = Set<String>()
+        var targets = [Self]()
+        for (items, isFolder) in [(apps, false), (folders, true)] {
+            for item in items {
+                guard !Task.isCancelled else { return [] }
+                guard seen.insert(item.id).inserted else { continue }
+                let alias = AliasName.getName(for: item.url, aliases: aliases, removedAliases: removed)
+                let search = AppSidebarSearchEntry(names: item.searchNames, alias: alias, path: item.id)
+                targets.append(Self(item: item, isFolder: isFolder, search: search))
+            }
+        }
+        return targets
+    }
+}
+
 struct IconList: View {
+    let showFileIcons: () -> Void
+
     @StateObject private var iconManager = IconManager.shared
     @StateObject private var folderManager = FolderManager.shared
     @AppStorage("showCustomIconBadge") private var showCustomIconBadge = true
@@ -63,14 +99,22 @@ struct IconList: View {
     @State var searchText: String = ""
     @State private var aliasTarget: URL?
     @State private var appToRestore: AppItem?
+    @State private var confirmAllApps = false
     @State private var actionProgress: LocalizedStringKey?
     @State private var actionAlert: IconActionAlert?
     @State private var columns: NavigationSplitViewVisibility = .all
     @State private var appFilter: AppFilter = .all
     @State private var dockLayout = DockLayout()
     @State private var customizedPaths: Set<String> = []
-    @State private var searchAliases: [String: String] = [:]
+    @State private var targets: [SidebarTarget] = []
+    @State private var indexRevision = 0
+    @State private var badgeRevision = 0
+    @State private var hasIndexed = false
     @State private var dockBarHeight: CGFloat = 0
+
+    private var customIconScanRevision: Int? {
+        showCustomIconBadge || appFilter == .customized || appFilter == .notCustomized ? badgeRevision : nil
+    }
 
     private var shouldShowDockPreview: Bool {
         DockPreviewPolicy.shouldShow(mode: dockPreviewMode, isDockFilter: appFilter == .dock, isFolderFilter: appFilter == .folders)
@@ -83,39 +127,28 @@ struct IconList: View {
         return AppFilter.allCases.map { $0 }
     }
 
-    private var allTargets: [AppItem] {
-        AppDiscoveryPolicy.uniqueByPath(iconManager.apps + folderManager.folders, path: \.id)
-    }
-
-    private func filteredTargets(matching query: AppSidebarQuery) -> [AppItem] {
-        let candidates: [AppItem]
-        switch appFilter {
-        case .all:
-            candidates = allTargets
-        case .dock:
-            candidates = iconManager.apps.filter { dockLayout.allPaths.contains($0.comparisonPath) }
-        case .customized:
-            candidates = allTargets.filter { customizedPaths.contains($0.id) }
-        case .notCustomized:
-            candidates = allTargets.filter { !customizedPaths.contains($0.id) }
-        case .folders:
-            candidates = folderManager.folders
-        }
-        guard !query.isEmpty else { return candidates }
-
-        return candidates.filter { target in
-            let alias = AliasName.getName(for: target.url, aliases: searchAliases)
-            let fields = alias.map { target.searchNames + [$0] } ?? target.searchNames
-            return query.matches(fields: fields, path: target.id)
+    private func filteredTargets(matching query: AppSidebarQuery) -> [SidebarTarget] {
+        if appFilter == .all && query.isEmpty { return targets }
+        return targets.filter { target in
+            target.matches(appFilter, customizedPaths: customizedPaths, dockLayout: dockLayout)
+                && (query.isEmpty || query.matches(target.search))
         }
     }
 
-    private func recomputeCustomizedPaths() {
-        customizedPaths = Set(allTargets.filter { iconManager.hasCustomIcon(app: $0) }.map(\.id))
+    private func reconcileSelection(query: AppSidebarQuery, filter: AppFilter) {
+        guard let selectedApp else { return }
+        guard let row = targets.first(where: { $0.id == selectedApp.id }),
+              row.matches(filter, customizedPaths: customizedPaths, dockLayout: dockLayout),
+              query.matches(row.search) else {
+            self.selectedApp = nil
+            return
+        }
+        self.selectedApp = row.item
     }
 
-    private func reloadSearchAliases() {
-        searchAliases = Dictionary(uniqueKeysWithValues: AliasNames.getAll().map { ($0.appName, $0.aliasName) })
+    private func refreshTargets() {
+        indexRevision &+= 1
+        badgeRevision &+= 1
     }
 
     private func refreshDockLayoutIfVisible() {
@@ -127,6 +160,7 @@ struct IconList: View {
     private func addFolder() {
         folderManager.addFolderViaPanel { item in
             guard let item else { return }
+            appFilter = .folders
             searchText = ""
             columns = .all
             pendingFolder = item
@@ -166,21 +200,16 @@ struct IconList: View {
         NSPasteboard.general.setString(text, forType: .string)
     }
 
-    private var sidebar: some View {
-        let query = AppSidebarQuery(searchText)
-        let matches = filteredTargets(matching: query)
-        let folderPaths = Set(folderManager.folders.map(\.id))
-        let applicationPaths = Set(iconManager.apps.map(\.id))
-        return List(selection: $selectedApp) {
-            ForEach(matches, id: \.id) { app in
-                let isFolder = appFilter == .folders
-                    || (folderPaths.contains(app.id) && !applicationPaths.contains(app.id))
+    private func sidebar(_ matches: [SidebarTarget]) -> some View {
+        List(selection: $selectedApp) {
+            ForEach(matches) { target in
+                let app = target.item
                 IconView(app: app, refreshTrigger: iconManager.iconRefreshTrigger,
                          isCustomized: showCustomIconBadge && customizedPaths.contains(app.id),
-                         isFolder: isFolder)
+                         isFolder: target.isFolder)
                     .tag(app)
                     .help(app.url.displayPath())
-                    .contextMenu { targetMenu(for: app, isFolder: isFolder) }
+                    .contextMenu { targetMenu(for: app, isFolder: target.isFolder) }
             }
         }
         .listStyle(.sidebar)
@@ -199,9 +228,9 @@ struct IconList: View {
             }
         }
         .navigationSplitViewColumnWidth(min: 190, ideal: 225, max: 340)
-        .task(id: pendingFolder) {
+        .task(id: pendingFolder.flatMap { folder in matches.first { $0.id == folder.id }?.id }) {
             // An empty List can clear selection while installing its first rows.
-            guard let pendingFolder, matches.contains(pendingFolder) else { return }
+            guard let pendingFolder, matches.contains(where: { $0.id == pendingFolder.id }) else { return }
             await Task.yield()
             guard !Task.isCancelled else { return }
             selectedApp = pendingFolder
@@ -210,16 +239,16 @@ struct IconList: View {
     }
 
     @ViewBuilder
-    private var emptyDetail: some View {
+    private func emptyDetail(empty: Bool, query: AppSidebarQuery) -> some View {
         let folders = appFilter == .folders
-        let query = AppSidebarQuery(searchText)
-        let empty = filteredTargets(matching: query).isEmpty
         let addingFolder = folders && folderManager.folders.isEmpty
         let title: LocalizedStringKey = folders
             ? "Select a folder to customize its icon"
             : "Select an app to customize its icon"
         VStack(spacing: 10) {
-            if addingFolder {
+            if !hasIndexed || (targets.isEmpty && (iconManager.isRefreshing || !iconManager.apps.isEmpty)) {
+                ProgressView("Loading").controlSize(.small)
+            } else if addingFolder {
                 Image(systemName: "folder.badge.plus").font(.largeTitle)
                 Text("No folders added yet").font(.title3.weight(.medium))
                 Button("Add Folder", action: addFolder)
@@ -243,6 +272,18 @@ struct IconList: View {
                 if columns == .detailOnly {
                     Button("Show Sidebar") { columns = .all }
                 }
+                if appFilter == .all && query.isEmpty {
+                    HStack(spacing: 10) {
+                        Button(action: addFolder) {
+                            Label("Add Folder", systemImage: "folder.badge.plus")
+                        }
+                        Button(action: showFileIcons) {
+                            Label("Change File Icons…", systemImage: "doc.on.doc")
+                        }
+                    }
+                    .foregroundStyle(.primary)
+                    .padding(.top, 8)
+                }
             }
         }
         .foregroundStyle(.secondary)
@@ -251,8 +292,10 @@ struct IconList: View {
     }
 
     var body: some View {
+        let query = AppSidebarQuery(searchText)
+        let matches = filteredTargets(matching: query)
         NavigationSplitView(columnVisibility: $columns) {
-            sidebar
+            sidebar(matches)
         } detail: {
             ZStack(alignment: .top) {
                 // Wallpaper layer — ignores safe area, stays fixed when sidebar toggles
@@ -271,7 +314,7 @@ struct IconList: View {
                             appFilter: appFilter,
                             customizedPaths: customizedPaths,
                             onSelectApp: { app in
-                                if !filteredTargets(matching: AppSidebarQuery(searchText)).contains(app) {
+                                if !matches.contains(where: { $0.id == app.id }) {
                                     searchText = ""
                                 }
                                 selectedApp = app
@@ -288,7 +331,7 @@ struct IconList: View {
                         ChangeView(setPath: app, requestRestore: { appToRestore = app })
                             .id(app.id)
                     } else {
-                        emptyDetail
+                        emptyDetail(empty: matches.isEmpty, query: query)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
@@ -329,28 +372,49 @@ struct IconList: View {
             Text(folderManager.addError ?? "")
         }
         .modifier(IconSearch(text: $searchText))
+        .confirmationDialog("Reapply bundled icons to all eligible apps?", isPresented: $confirmAllApps) {
+            Button("Continue") { Task { await escapeAllIcons() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Each eligible app will use its original artwork as a custom icon. Apps with custom icons will be skipped. There is no batch undo.")
+        }
         .onChange(of: searchText) { text in
-            // The List is removed from the hierarchy when the sidebar closes.
-            let query = AppSidebarQuery(text)
-            if !query.isEmpty { columns = .all }
-            if let selectedApp, !filteredTargets(matching: query).contains(selectedApp) {
-                self.selectedApp = nil
-            }
+            // The macOS 13 onChange closure can capture the previous list of matches.
+            let current = AppSidebarQuery(text)
+            if !current.isEmpty { columns = .all }
+            reconcileSelection(query: current, filter: appFilter)
+        }
+        .onChange(of: appFilter) { filter in
+            columns = .all
+            refreshDockLayoutIfVisible()
+            reconcileSelection(query: AppSidebarQuery(searchText), filter: filter)
         }
         .toolbar { appToolbar }
         .toolbarBackground(.hidden, for: .windowToolbar)
         .onAppear {
-            iconManager.refresh()
+            iconManager.refreshOnAppearance()
             refreshDockLayoutIfVisible()
-            recomputeCustomizedPaths()
-            reloadSearchAliases()
+        }
+        .onReceive(iconManager.$apps.dropFirst()) { _ in refreshTargets() }
+        .onReceive(folderManager.$folders.dropFirst()) { _ in refreshTargets() }
+        .task(id: indexRevision) {
+            let updated = await SidebarTarget.build(apps: iconManager.apps, folders: folderManager.folders)
+            guard !Task.isCancelled else { return }
+            targets = updated
+            hasIndexed = true
+            reconcileSelection(query: AppSidebarQuery(searchText), filter: appFilter)
+        }
+        .task(id: customIconScanRevision) {
+            guard customIconScanRevision != nil else { return }
+            let paths = await iconManager.customizedPaths(for: iconManager.apps + folderManager.folders)
+            if !Task.isCancelled { customizedPaths = paths }
         }
         .onReceive(NotificationCenter.default.publisher(for: .aliasNamesDidChange).receive(on: RunLoop.main)) { _ in
-            reloadSearchAliases()
+            indexRevision &+= 1
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refreshDockLayoutIfVisible()
-            recomputeCustomizedPaths()
+            badgeRevision &+= 1
         }
         .onChange(of: dockPreviewMode) { newMode in
             if newMode == "always" {
@@ -358,11 +422,7 @@ struct IconList: View {
             }
         }
         .onChange(of: iconManager.iconRefreshTrigger) { _ in
-            recomputeCustomizedPaths()
-        }
-        .onChange(of: allTargets) { targets in
-            recomputeCustomizedPaths()
-            if let selectedApp, !targets.contains(selectedApp) { self.selectedApp = nil }
+            badgeRevision &+= 1
         }
         .modifier(IconActionFeedback(
             appToRestore: $appToRestore,
@@ -437,14 +497,6 @@ struct IconList: View {
             .help("Filter apps and folders")
             .accessibilityLabel("Filter")
             .accessibilityValue(Text(NSLocalizedString(appFilter.rawValue, comment: "App filter option")))
-            .onChange(of: appFilter) { _ in
-                columns = .all
-                refreshDockLayoutIfVisible()
-                if let selectedApp,
-                   !filteredTargets(matching: AppSidebarQuery(searchText)).contains(where: { $0.id == selectedApp.id }) {
-                    self.selectedApp = nil
-                }
-            }
             .onChange(of: dockPreviewMode) { _ in
                 if appFilter == .dock && dockPreviewMode == "always" {
                     appFilter = .all
@@ -466,6 +518,12 @@ struct IconList: View {
 
         ToolbarItem(placement: .automatic) {
             Menu {
+                Button(action: showFileIcons) {
+                    Label("Change File Icons…", systemImage: "doc.on.doc")
+                }
+
+                Divider()
+
                 Button {
                     iconManager.refresh()
                 } label: {
@@ -497,10 +555,11 @@ struct IconList: View {
                 Divider()
 
                 Button {
-                    Task { await escapeAllIcons() }
+                    confirmAllApps = true
                 } label: {
                     Label("Escape Squircle Jail (All Apps)", systemImage: "square.dashed")
                 }
+                .disabled(iconManager.isRestoring || iconManager.isRefreshing)
             } label: {
                 Label("Actions", systemImage: "ellipsis.circle")
             }

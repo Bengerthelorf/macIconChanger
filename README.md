@@ -33,6 +33,7 @@ Setup guides, CLI commands, API configuration, background service, import/export
 - 🎨 **Custom Icons** — Change any app icon via GUI or CLI, with [macOSicons.com](https://macosicons.com/) integration
 - 🖥️ **Dock Preview** — Live preview of your Dock with custom icons
 - 📂 **Folder Icons** — Customize folder icons too
+- **File icons** — Preview and change icons for files with a matching extension in a folder you choose
 - 🔄 **Background Service** — Auto-restore icons on schedule or after app updates
 - ⌨️ **CLI Tool** — Full-featured command-line interface for scripting and automation
 - ⭐ **Favorites & History** — Save and revisit your icon choices
@@ -59,7 +60,7 @@ Download the latest DMG from [Releases](https://github.com/Bengerthelorf/macIcon
 
 ## Contributing
 
-Fork → Clone → Open in Xcode 15+ → Start contributing!
+Fork → Clone → Open in Xcode 26+ → Start contributing!
 Report bugs via [GitHub Issues](https://github.com/Bengerthelorf/macIconChanger/issues).
 
 ## Acknowledgements

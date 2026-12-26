@@ -50,6 +50,7 @@
 
 
 		900D1CFA281938D6007ABB12 /* IconList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900D1CF9281938D6007ABB12 /* IconList.swift */; };
+		A30000460000000200000002 /* FileIconBatchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000460000000200000001 /* FileIconBatchView.swift */; };
 		9017B5F8294DBBA9005709C6 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 9017B5F7294DBBA9005709C6 /* Sparkle */; };
 		9017B5FA294ED626005709C6 /* IconRes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9017B5F9294ED626005709C6 /* IconRes.swift */; };
 		9017B61E295282ED005709C6 /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = 9017B61D295282ED005709C6 /* LICENSE */; };
@@ -79,6 +80,7 @@
 		A20000010311000100000003 /* FavoriteImageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000010311000200000003 /* FavoriteImageView.swift */; };
 		A20000010311000100000004 /* HistoryImageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000010311000200000004 /* HistoryImageView.swift */; };
 		A20000010311000100000005 /* FolderManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000010311000200000005 /* FolderManager.swift */; };
+		A30000460000000100000002 /* FileIconBatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000460000000100000001 /* FileIconBatch.swift */; };
 		A20000PATH00002 /* AppPaths.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000PATH00001 /* AppPaths.swift */; };
 /* End PBXBuildFile section */
 
@@ -149,6 +151,7 @@
 
 
 		900D1CF9281938D6007ABB12 /* IconList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IconList.swift; sourceTree = "<group>"; };
+		A30000460000000200000001 /* FileIconBatchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileIconBatchView.swift; sourceTree = "<group>"; };
 		9017B5F9294ED626005709C6 /* IconRes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IconRes.swift; sourceTree = "<group>"; };
 		9017B61D295282ED005709C6 /* LICENSE */ = {isa = PBXFileReference; lastKnownFileType = text; path = LICENSE; sourceTree = "<group>"; };
 		9053434D286B2A2900237F98 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -178,6 +181,7 @@
 		A20000010311000200000003 /* FavoriteImageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FavoriteImageView.swift; sourceTree = "<group>"; };
 		A20000010311000200000004 /* HistoryImageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryImageView.swift; sourceTree = "<group>"; };
 		A20000010311000200000005 /* FolderManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderManager.swift; sourceTree = "<group>"; };
+		A30000460000000100000001 /* FileIconBatch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileIconBatch.swift; sourceTree = "<group>"; };
 		A20000PATH00001 /* AppPaths.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPaths.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -336,6 +340,7 @@
 				A20000010311000200000001 /* IconHistoryManager.swift */,
 				A20000010311000200000002 /* IconFavoriteManager.swift */,
 				A20000010311000200000005 /* FolderManager.swift */,
+				A30000460000000100000001 /* FileIconBatch.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -344,6 +349,7 @@
 			isa = PBXGroup;
 			children = (
 				900D1CF9281938D6007ABB12 /* IconList.swift */,
+				A30000460000000200000001 /* FileIconBatchView.swift */,
 				908A79082819840D00951B15 /* ChangeView.swift */,
 				684315F39253A984576B3916 /* ImageView */,
 				68431606A6C8EB7BCAA21DD2 /* SettingsView */,
@@ -554,6 +560,7 @@
 				2FC131892D8FB34F00F60B19 /* BackgroundSettingsView.swift in Sources */,
 				900D1CE9281934C7007ABB12 /* IconChangerApp.swift in Sources */,
 				900D1CFA281938D6007ABB12 /* IconList.swift in Sources */,
+				A30000460000000200000002 /* FileIconBatchView.swift in Sources */,
 				2FC131602D8F7D7E00F60B19 /* CachedIconsView.swift in Sources */,
 				9053434F286B2A6800237F98 /* AutoUpdater.swift in Sources */,
 				D428FC81D231B8B76467CD43 /* ConfigCrypto.swift in Sources */,
@@ -600,6 +607,7 @@
 				A20000010311000100000003 /* FavoriteImageView.swift in Sources */,
 				A20000010311000100000004 /* HistoryImageView.swift in Sources */,
 				A20000010311000100000005 /* FolderManager.swift in Sources */,
+				A30000460000000100000002 /* FileIconBatch.swift in Sources */,
 				A20000PATH00002 /* AppPaths.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

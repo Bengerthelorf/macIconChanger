@@ -17,6 +17,7 @@ struct ContentView: View {
     @State private var showManualModeAlert = false
     @State private var hasPresentedManualModeAlert = false
     @State private var showPermissionRepairError = false
+    @State private var showFileIcons = false
     @State private var isInstallingHelper = false
     @State private var helperInstallError: String?
 
@@ -107,7 +108,7 @@ struct ContentView: View {
                 }
 
             case .ready, .manualMode:
-                IconList()
+                IconList { showFileIcons = true }
 
             case .error(let errorMessage):
                 setupPage("Setup Error", symbol: "exclamationmark.triangle", tint: .red) {
@@ -118,6 +119,8 @@ struct ContentView: View {
                 }
             }
         }
+        .focusedSceneValue(\.showFileIcons, { showFileIcons = true })
+        .sheet(isPresented: $showFileIcons) { FileIconBatchView() }
         .onAppear {
             presentManualModeAlertIfNeeded(setupMonitor.health)
             if setupMonitor.health == .checking && !setupMonitor.isChecking {
@@ -221,6 +224,14 @@ struct ContentView: View {
                     }
                     .controlSize(.large)
                     .padding(.top, 4)
+                    if !isInstallingHelper && !isConfiguring {
+                        Button {
+                            showFileIcons = true
+                        } label: {
+                            Label("Change file icons without the helper…", systemImage: "doc.on.doc")
+                        }
+                        .buttonStyle(.link)
+                    }
                 }
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)

@@ -14,6 +14,8 @@ order: 3
 3. Use the **Style** dropdown to filter by style (e.g., Liquid Glass).
 4. Click an icon to preview it. The grid shows thumbnails. Opening a preview loads the full-resolution icon when available. While it loads, you can cancel or choose **Use Preview Image** to continue with the thumbnail.
 
+macOS may block icon changes for system apps. When the warning appears, click **Load Icons** to search manually, even if **Auto-load** is on. If a thumbnail fails, click its retry button to reload just that image without using another search.
+
 ![Searching for icons](/images/search-icons.png)
 
 ### Choose a Local File
@@ -50,7 +52,7 @@ Right-click an app in the sidebar and select **Escape Squircle Jail**.
 
 ### All Apps at Once
 
-Click the **⋯** menu in the toolbar and select **Escape Squircle Jail (All Apps)**. This processes all apps that don't already have custom icons.
+Click the **⋯** menu in the toolbar and select **Escape Squircle Jail (All Apps)**. This processes all apps that don't already have custom icons. Review the confirmation before continuing. This action has no batch undo.
 
 :::callout[tip]{kind="info"}
 Custom icons set this way do **not** support macOS Tahoe's Clear, Tinted, or Dark icon modes — they remain static. This is a system limitation.
@@ -69,6 +71,19 @@ Once a folder is added, it appears in the sidebar just like apps. You can search
 :::callout[tip]{kind="info"}
 Folder names like "go" or "Downloads" may not return great search results from macOSicons.com. Use [aliases](./aliases) to set a more search-friendly name (e.g., alias "Documents" to "folder").
 :::
+
+## File icons by extension
+
+You can change file icons without installing the helper. To start from the setup screen, use the link for file icons.
+
+1. Choose **File → Change File Icons…** or open **⋯** in the main window.
+2. Choose a folder and enter one extension such as `pdf`, `.dmg` or `tar.gz`. Matching ignores case. Turn on **Include subfolders** to scan nested folders.
+3. Click **Preview Files** and uncheck any files you want to keep unchanged. Choose an image, click **Apply Icon**, then confirm the selection.
+4. **Stop** leaves completed changes in place. Before closing the sheet, click **Undo** or press <kbd>Cmd</kbd>+<kbd>Z</kbd> to restore the original icons. Files changed since the operation are left alone.
+
+Preview the same folder and extension again to check for changes. Only previously selected, unchanged files stay checked. Review new or replaced files before selecting them. After applying, choose **Failures only** to see which files need attention and why.
+
+This operation affects the selected files once. New files keep their default icons. IconChanger skips hidden files, links, packages, files with custom icons and files with existing resource data. It uses your current access and keeps the file list in memory only.
 
 ## Icon Caching
 
@@ -94,5 +109,5 @@ Manage cached icons in **Settings** > **Icon Cache**.
 ## Tips
 
 - If no icons are found for an app, try [setting an alias](./aliases) with a simpler name.
-- The counter (e.g., "12/15") shows how many icons loaded successfully out of the total found.
+- The result count shows search matches. Thumbnails load as you scroll.
 - Icons are sorted by popularity (download count) by default.

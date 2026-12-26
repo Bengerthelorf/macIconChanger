@@ -9,6 +9,7 @@ import Sparkle
 @main
 struct IconChangerApp: App {
     @StateObject var folderPermission = FolderPermission.shared
+    @FocusedValue(\.showFileIcons) private var showFileIcons
     @FocusedValue(\.focusIconSearch) private var focusIconSearch
     private let updaterDelegate = UpdaterDelegate()
     private let updaterController: SPUStandardUpdaterController
@@ -27,6 +28,8 @@ struct IconChangerApp: App {
         }
 
         AppPaths.migrateLegacyDirectoryIfNeeded()
+        // Start discovery while the first window and its setup check are prepared.
+        IconManager.shared.refreshOnAppearance()
 
         updaterController = SPUStandardUpdaterController(startingUpdater: !UIReviewMode.isEnabled, updaterDelegate: updaterDelegate, userDriverDelegate: nil)
         APIKeyManager.migrateIfNeeded()
@@ -51,6 +54,10 @@ struct IconChangerApp: App {
         }
         .commands {
             SidebarCommands()
+            CommandGroup(after: .newItem) {
+                Button("Change File Icons…") { showFileIcons?() }
+                    .disabled(showFileIcons == nil)
+            }
             CommandGroup(after: .textEditing) {
                 if #available(macOS 15, *) {
                     Button("Search apps and folders") { focusIconSearch?() }

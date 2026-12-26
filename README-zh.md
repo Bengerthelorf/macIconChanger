@@ -33,6 +33,7 @@
 - 🎨 **自定义图标** — 通过 GUI 或命令行更改任何应用的图标，集成 [macOSicons.com](https://macosicons.com/) 图标库
 - 🖥️ **Dock 预览** — 实时预览自定义图标在 Dock 中的效果
 - 📂 **文件夹图标** — 也可以自定义文件夹图标
+- **文件图标** — 选择文件夹，按扩展名预览并批量更改文件图标
 - 🔄 **后台服务** — 定时或在应用更新后自动恢复自定义图标
 - ⌨️ **CLI 工具** — 完整的命令行工具，支持脚本和自动化
 - ⭐ **收藏与历史** — 保存和回顾你的图标选择
@@ -59,7 +60,7 @@ brew install Bengerthelorf/tap/iconchanger
 
 ## 贡献
 
-Fork → 克隆 → 用 Xcode 15+ 打开 → 开始贡献！
+Fork → 克隆 → 用 Xcode 26+ 打开 → 开始贡献！
 通过 [GitHub Issues](https://github.com/Bengerthelorf/macIconChanger/issues) 报告问题。
 
 ## 致谢
