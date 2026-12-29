@@ -20,6 +20,11 @@ xcuserdata/
 *.dSYM.zip
 *.dSYM
 
+# Private signing material
+*.p12
+*.pfx
+*.key
+
 # Swift Package Manager
 .swiftpm/
 .build/

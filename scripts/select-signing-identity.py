@@ -1,34 +1,18 @@
 #!/usr/bin/env python3
-"""Select a usable Apple Development identity from security(1) output."""
+"""Verify the release certificate pin and return the identifier used by codesign."""
 
-import argparse
-import re
+import hashlib
 import sys
+from pathlib import Path
 
 
-parser = argparse.ArgumentParser()
-parser.add_argument(
-    "--mode",
-    choices=("auto", "apple-development", "adhoc"),
-    required=True,
-)
-args = parser.parse_args()
+if len(sys.argv) != 2:
+    sys.exit("Usage: select-signing-identity.py CERTIFICATE.der")
 
-if args.mode == "adhoc":
-    print("-")
-    raise SystemExit
+der = Path(sys.argv[1]).read_bytes()
+pin = Path(__file__).with_name("release-certificate.sha256").read_text().strip()
+if not der or hashlib.sha256(der).hexdigest() != pin:
+    sys.exit("The signing certificate is not the pinned IconChanger release certificate.")
 
-identity_pattern = re.compile(
-    r'^\s*\d+\)\s+([0-9A-Fa-f]{40})\s+"Apple Development:[^"]+"\s*$'
-)
-
-for line in sys.stdin:
-    match = identity_pattern.match(line)
-    if match:
-        print(match.group(1).upper())
-        raise SystemExit
-
-if args.mode == "auto":
-    print("-")
-else:
-    sys.exit("No valid Apple Development signing identity was found")
+# macOS identifies a keychain identity by SHA-1. Trust is pinned by SHA-256 above.
+print(hashlib.sha1(der).hexdigest())

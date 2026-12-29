@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
+SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
 DMG_PATH="${1:-}"
 EXPECTED_VERSION="${2:-}"
 EXPECTED_BUILD="${3:-}"
@@ -16,7 +17,7 @@ fi
 }
 
 hdiutil verify "$DMG_PATH"
-codesign --verify --strict --verbose=4 "$DMG_PATH"
+"$SCRIPTS/verify-release-signature.sh" "$DMG_PATH"
 
 MOUNT_INFO="$(mktemp "${TMPDIR:-/tmp}/iconchanger-mount.XXXXXX.plist")"
 MOUNT_POINT=""
@@ -61,7 +62,7 @@ APP_PATH="$MOUNT_POINT/IconChanger.app"
     exit 1
 }
 
-codesign --verify --deep --strict --verbose=4 "$APP_PATH"
+"$SCRIPTS/verify-release-signature.sh" "$APP_PATH"
 
 ACTUAL_VERSION=$(
     /usr/libexec/PlistBuddy \

@@ -48,63 +48,44 @@ if /usr/bin/grep -Fq "tags:" "$CI_WORKFLOW" ||
    /usr/bin/grep -Fq "action-gh-release" "$CI_WORKFLOW"; then
     fail "ordinary CI must not publish releases from a pushed tag"
 fi
-/usr/bin/grep -Fq "Repository Apple Development signing check" "$CI_WORKFLOW" ||
-    fail "manual CI must test the repository signing certificate"
-/usr/bin/grep -Fq 'CERTIFICATE_P12: ${{ secrets.CERTIFICATE_P12 }}' \
-    "$CI_WORKFLOW" ||
-    fail "manual CI signing check must use the repository certificate secret"
-/usr/bin/grep -Fq "github.event_name == 'workflow_dispatch'" "$CI_WORKFLOW" ||
-    fail "repository signing certificate checks must be manually triggered"
+python3 - "$REPO_ROOT" <<'PY'
+import sys
+from pathlib import Path
 
-/usr/bin/grep -Fq "workflow_dispatch:" "$CANDIDATE_WORKFLOW" ||
-    fail "candidate builds must be manually dispatched"
-/usr/bin/grep -Fq "signing_mode:" "$CANDIDATE_WORKFLOW" ||
-    fail "candidate workflow must expose an explicit signing mode"
-/usr/bin/grep -Fq "default: auto" "$CANDIDATE_WORKFLOW" ||
-    fail "candidate workflow must safely select signing automatically"
-/usr/bin/grep -Fq 'CERTIFICATE_P12: ${{ secrets.CERTIFICATE_P12 }}' \
-    "$CANDIDATE_WORKFLOW" ||
-    fail "candidate workflow must import the existing Apple Development certificate"
-/usr/bin/grep -Fq 'CERTIFICATE_PASSWORD: ${{ secrets.CERTIFICATE_PASSWORD }}' \
-    "$CANDIDATE_WORKFLOW" ||
-    fail "candidate workflow must unlock the existing signing certificate"
-/usr/bin/grep -Fq "openssl x509 -checkend 0" "$CANDIDATE_WORKFLOW" ||
-    fail "candidate workflow must reject an expired signing certificate"
-/usr/bin/grep -Fq 'codesign --verify --strict "$SIGNING_PROBE"' \
-    "$CANDIDATE_WORKFLOW" ||
-    fail "candidate workflow must prove the certificate can sign executable code"
-/usr/bin/grep -Fq 'bash scripts/create-signing-probe.sh "$SIGNING_PROBE"' \
-    "$CI_WORKFLOW" ||
-    fail "manual CI must build its own signing probe"
-/usr/bin/grep -Fq 'bash scripts/create-signing-probe.sh "$SIGNING_PROBE"' \
-    "$CANDIDATE_WORKFLOW" ||
-    fail "candidate workflow must build its own signing probe"
-/usr/bin/grep -Fq "security verify-cert" "$CI_WORKFLOW" ||
-    fail "manual CI must validate the certificate trust chain"
-/usr/bin/grep -Fq "security verify-cert" "$CANDIDATE_WORKFLOW" ||
-    fail "candidate workflow must validate the certificate trust chain"
-/usr/bin/grep -Fq -- "-R ocsp" "$CI_WORKFLOW" ||
-    fail "manual CI must check Apple certificate revocation status"
-/usr/bin/grep -Fq -- "-R ocsp" "$CANDIDATE_WORKFLOW" ||
-    fail "candidate workflow must check Apple certificate revocation status"
-if /usr/bin/grep -Fq "ditto /usr/bin/true" "$CI_WORKFLOW" ||
-   /usr/bin/grep -Fq "ditto /usr/bin/true" "$CANDIDATE_WORKFLOW"; then
-    fail "signing checks must not copy a SIP-protected system executable"
-fi
-/usr/bin/grep -Fq "select-signing-identity.py" "$CANDIDATE_WORKFLOW" ||
-    fail "candidate workflow must reject revoked Apple Development identities"
-/usr/bin/grep -Fq 'CODE_SIGN_IDENTITY="$SIGNING_IDENTITY"' \
-    "$CANDIDATE_WORKFLOW" ||
-    fail "candidate workflow must build with the imported Apple Development identity"
-/usr/bin/grep -Fq -- '--entitlements "$SIGNING_ENTITLEMENTS"' \
-    "$CANDIDATE_WORKFLOW" ||
-    fail "candidate workflow must re-sign the ad-hoc app with release entitlements"
-/usr/bin/grep -Fq "validate-launchable-executable.sh" "$CANDIDATE_WORKFLOW" ||
-    fail "candidate workflow must prove the built application can launch"
-/usr/bin/grep -Fq "codesign --verify" "$CANDIDATE_WORKFLOW" ||
-    fail "candidate workflow must verify its app signature"
-/usr/bin/grep -Fq "actions/upload-artifact@" "$CANDIDATE_WORKFLOW" ||
-    fail "candidate workflow must upload testable artifacts"
+root = Path(sys.argv[1])
+workflows = root / ".github/workflows"
+ci = (workflows / "build.yml").read_text()
+candidate = (workflows / "release-candidate.yml").read_text()
+publish = (workflows / "publish-release.yml").read_text()
+sign = (root / "scripts/sign-release.sh").read_text()
+validate = (root / "scripts/validate-release-artifact.sh").read_text()
+
+assert "bash tests/signing-selection.sh" in ci, "ordinary CI must exercise disposable signing"
+assert "secrets." not in ci, "ordinary CI must never need signing credentials"
+assert "workflow_dispatch:" in candidate and "environment: release-signing" in candidate
+assert '.path == ".github/workflows/release-candidate.yml"' in publish
+assert '.conclusion == "success"' in publish
+assert "signing_mode:" not in candidate and "CERTIFICATE_P12" not in candidate
+assert "git merge-base --is-ancestor HEAD" in candidate
+for workflow in (candidate, publish):
+    assert "github.ref == 'refs/heads/main'" in workflow
+    assert "scripts/validate-release-artifact.sh" in workflow
+    assert "certificate_sha256" in workflow and "scripts/release-certificate.sha256" in workflow
+for key in ("ICONCHANGER_SIGNING_P12", "ICONCHANGER_SIGNING_PASSWORD"):
+    assert candidate.count("secrets." + key) == 2, "only the app and DMG signing steps require the key"
+    assert key not in publish, "promotion must reuse the signed artifact"
+steps = ["Build candidate app", 'scripts/sign-release.sh "$APP_PATH"',
+         "validate-launchable-executable.sh", "scripts/create-dmg.sh",
+         'scripts/sign-release.sh "$DMG_PATH"', "scripts/validate-release-artifact.sh",
+         "sign_update", "actions/upload-artifact@"]
+positions = [candidate.index(step) for step in steps]
+assert positions == sorted(positions), "sign before validation and before Sparkle"
+assert "select-signing-identity.py" in sign and "-checkend 0" in sign
+assert "--options runtime" in sign and "--entitlements" in sign
+assert "--sign -" not in sign and "--sign -" not in candidate, "no ad-hoc fallback"
+for target in ("DMG_PATH", "APP_PATH"):
+    assert 'verify-release-signature.sh" "$' + target + '"' in validate
+PY
 
 if /usr/bin/grep -Fq "hide_extensions" "$DMG_SETTINGS"; then
     fail "DMG layout must not add FinderInfo metadata to the signed app"
@@ -135,7 +116,7 @@ fi
     fail "publishing must accept a stable candidate with prerelease=false"
 /usr/bin/grep -Fq "gh auth setup-git" "$PUBLISH_WORKFLOW" ||
     fail "Homebrew publishing must configure Git authentication"
-/usr/bin/grep -Fq 'releases/download/${TAG}/IconChanger.dmg' "$PUBLISH_WORKFLOW" ||
+/usr/bin/grep -Fq "releases/download/\${TAG}/IconChanger.dmg" "$PUBLISH_WORKFLOW" ||
     fail "appcast validation must check the published download URL"
 
 /usr/bin/grep -Fq "workflow_dispatch:" "$SPARKLE_PAGES_WORKFLOW" ||

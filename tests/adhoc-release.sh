@@ -11,7 +11,7 @@ fail() {
 }
 
 [[ -f "$ENTITLEMENTS" ]] ||
-    fail "ad-hoc release entitlements are missing"
+    fail "release entitlements for apps without a Team ID are missing"
 
 library_validation="$(
     /usr/libexec/PlistBuddy \
@@ -19,7 +19,7 @@ library_validation="$(
         "$ENTITLEMENTS"
 )"
 [[ "$library_validation" == "true" ]] ||
-    fail "ad-hoc releases must allow their separately signed Sparkle framework"
+    fail "self-signed releases must allow Sparkle to load without a Team ID"
 
 if bash "$LAUNCH_VALIDATOR" /usr/bin/true >/dev/null 2>&1; then
     fail "launch validation must reject an executable that exits immediately"
@@ -27,4 +27,4 @@ fi
 
 bash "$LAUNCH_VALIDATOR" /usr/bin/yes >/dev/null
 
-echo "PASS: ad-hoc candidates preserve Hardened Runtime and launch validation"
+echo "PASS: self-signed candidates use release entitlements and launch validation"

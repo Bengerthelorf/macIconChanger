@@ -20,14 +20,29 @@ jobs:
   publish:
     name: Promote exact tested candidate
     runs-on: macos-26
+    if: github.ref == 'refs/heads/main'
     environment: release
     steps:
       - name: Require explicit approval
+        env:
+          APPROVAL: ${{ inputs.approval }}
         run: |
-          if [[ "${{ inputs.approval }}" != "I_APPROVE_RELEASE" ]]; then
+          if [[ "$APPROVAL" != "I_APPROVE_RELEASE" ]]; then
             echo "The approval text did not match I_APPROVE_RELEASE." >&2
             exit 1
           fi
+
+      - name: Confirm the successful candidate workflow on main
+        env:
+          RUN_ID: ${{ inputs.candidate_run_id }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" | jq -e --arg repo "$GITHUB_REPOSITORY" '
+            .head_repository.full_name == $repo and .head_branch == "main" and
+            .path == ".github/workflows/release-candidate.yml" and
+            .event == "workflow_dispatch" and .conclusion == "success"
+          ' >/dev/null
 
       - name: Checkout main
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -51,6 +66,11 @@ jobs:
           test -f candidate/IconChanger.dmg
           test -f candidate/CHANGELOG.md
 
+          # Reject old ad-hoc candidates even if their file hashes match.
+          jq -e --arg repo "$GITHUB_REPOSITORY" --arg pin "$(cat scripts/release-certificate.sha256)" '
+            .repository == $repo and .signing == "self-signed" and .certificate_sha256 == $pin
+          ' candidate/candidate.json >/dev/null
+
           VERSION=$(jq -er '.version' candidate/candidate.json)
           BUILD_NUMBER=$(jq -er '.build' candidate/candidate.json)
           TAG=$(jq -er '.tag' candidate/candidate.json)
@@ -60,6 +80,8 @@ jobs:
           ED_SIGNATURE=$(jq -er '.ed_signature' candidate/candidate.json)
           IS_PRERELEASE=$(jq -er '.prerelease | tostring' candidate/candidate.json)
 
+          [[ "$TAG" == "v$VERSION" && "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$BUILD_NUMBER" == "$(python3 scripts/build-number.py "$VERSION")" ]]
           ACTUAL_SHA=$(shasum -a 256 candidate/IconChanger.dmg | awk '{print $1}')
           ACTUAL_SIZE=$(stat -f%z candidate/IconChanger.dmg)
           [[ "$ACTUAL_SHA" == "$EXPECTED_SHA" ]]
@@ -77,13 +99,15 @@ jobs:
             "$VERSION" \
             "$BUILD_NUMBER"
 
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          echo "BUILD_NUMBER=$BUILD_NUMBER" >> "$GITHUB_ENV"
-          echo "TAG=$TAG" >> "$GITHUB_ENV"
-          echo "SOURCE_SHA=$SOURCE_SHA" >> "$GITHUB_ENV"
-          echo "DMG_SIZE=$DMG_SIZE" >> "$GITHUB_ENV"
-          echo "ED_SIGNATURE=$ED_SIGNATURE" >> "$GITHUB_ENV"
-          echo "IS_PRERELEASE=$IS_PRERELEASE" >> "$GITHUB_ENV"
+          {
+            echo "VERSION=$VERSION"
+            echo "BUILD_NUMBER=$BUILD_NUMBER"
+            echo "TAG=$TAG"
+            echo "SOURCE_SHA=$SOURCE_SHA"
+            echo "DMG_SIZE=$DMG_SIZE"
+            echo "ED_SIGNATURE=$ED_SIGNATURE"
+            echo "IS_PRERELEASE=$IS_PRERELEASE"
+          } >> "$GITHUB_ENV"
 
       - name: Create immutable tag
         run: |

@@ -3,7 +3,7 @@ set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 VERSION="${1:-}"
-SOURCE_REF="${2:-$(git -C "$PROJECT_DIR" branch --show-current)}"
+SOURCE_REF="${2:-$(git -C "$PROJECT_DIR" rev-parse HEAD)}"
 
 if [[ -z "$VERSION" || -z "$SOURCE_REF" ]]; then
     echo "Usage: $0 <version> [branch-or-commit]" >&2
@@ -20,7 +20,7 @@ fi
 
 gh auth status >/dev/null
 gh workflow run release-candidate.yml \
-    --repo Bengerthelorf/macIconChanger \
+    --repo Bengerthelorf/macIconChanger --ref main \
     -f "version=$VERSION" \
     -f "ref=$SOURCE_REF"
 

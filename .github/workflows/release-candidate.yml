@@ -8,19 +8,10 @@ on:
         required: true
         type: string
       ref:
-        description: Branch, tag, or commit to build
+        description: Ref on main to build (use a commit SHA for a reproducible candidate)
         required: true
         default: main
         type: string
-      signing_mode:
-        description: Prefer Apple Development when valid, or force one mode
-        required: true
-        default: auto
-        type: choice
-        options:
-          - auto
-          - apple-development
-          - adhoc
 
 permissions:
   contents: read
@@ -28,6 +19,8 @@ permissions:
 jobs:
   candidate:
     name: Release candidate
+    if: github.ref == 'refs/heads/main'
+    environment: release-signing
     runs-on: macos-26
     env:
       APP_PATH: build/IconChanger.app
@@ -39,11 +32,22 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Validate version and source
+        env:
+          VERSION: ${{ inputs.version }}
         run: |
-          VERSION="${{ inputs.version }}"
-          python3 scripts/build-number.py "$VERSION" >/dev/null
+          # Only run code already on main. The pinned signer must also match
+          # the workflow revision when building an older source commit.
+          git merge-base --is-ancestor HEAD "$GITHUB_SHA" || {
+            echo "Candidate source must be part of main." >&2
+            exit 1
+          }
+          git diff --exit-code HEAD "$GITHUB_SHA" -- \
+            scripts/release-certificate.sha256 scripts/sign-release.sh \
+            scripts/select-signing-identity.py scripts/verify-release-signature.sh
+
           BUILD_NUMBER=$(python3 scripts/build-number.py "$VERSION")
           SOURCE_SHA=$(git rev-parse HEAD)
           TAG="v$VERSION"
@@ -53,117 +57,16 @@ jobs:
             *pre*|*alpha*|*beta*|*rc*) IS_PRERELEASE=true ;;
           esac
 
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          echo "BUILD_NUMBER=$BUILD_NUMBER" >> "$GITHUB_ENV"
-          echo "SOURCE_SHA=$SOURCE_SHA" >> "$GITHUB_ENV"
-          echo "TAG=$TAG" >> "$GITHUB_ENV"
-          echo "IS_PRERELEASE=$IS_PRERELEASE" >> "$GITHUB_ENV"
+          {
+            echo "VERSION=$VERSION"
+            echo "BUILD_NUMBER=$BUILD_NUMBER"
+            echo "SOURCE_SHA=$SOURCE_SHA"
+            echo "TAG=$TAG"
+            echo "IS_PRERELEASE=$IS_PRERELEASE"
+          } >> "$GITHUB_ENV"
 
       - name: Run regression tests
         run: bash tests/run.sh
-
-      - name: Select candidate signing identity
-        env:
-          CERTIFICATE_P12: ${{ secrets.CERTIFICATE_P12 }}
-          CERTIFICATE_PASSWORD: ${{ secrets.CERTIFICATE_PASSWORD }}
-          REQUESTED_SIGNING_MODE: ${{ inputs.signing_mode }}
-        run: |
-          set -euo pipefail
-          umask 077
-          KEYCHAIN_PATH="$RUNNER_TEMP/iconchanger-signing.keychain-db"
-          KEYCHAIN_PASSWORD=$(openssl rand -base64 32)
-          CERTIFICATE_PATH="$RUNNER_TEMP/iconchanger-signing.p12"
-          CERTIFICATE_PEM="$RUNNER_TEMP/iconchanger-signing.pem"
-          SIGNING_PROBE="$RUNNER_TEMP/iconchanger-signing-probe"
-          SIGNING_IDENTITY="-"
-          SIGNING_KIND="adhoc"
-          SIGNING_ENTITLEMENTS="IconChanger/IconChanger.ad-hoc.entitlements"
-          SIGNING_KEYCHAIN_FLAGS=""
-
-          if [[ "$REQUESTED_SIGNING_MODE" != "adhoc" ]]; then
-            imported=false
-            if [[ -n "$CERTIFICATE_P12" && -n "$CERTIFICATE_PASSWORD" ]]; then
-              if (
-                set -e
-                security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-                security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
-                security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-                printf '%s' "$CERTIFICATE_P12" |
-                  base64 --decode > "$CERTIFICATE_PATH"
-                security import "$CERTIFICATE_PATH" \
-                  -P "$CERTIFICATE_PASSWORD" \
-                  -A \
-                  -t cert \
-                  -f pkcs12 \
-                  -k "$KEYCHAIN_PATH"
-                security set-key-partition-list \
-                  -S apple-tool:,apple: \
-                  -k "$KEYCHAIN_PASSWORD" \
-                  "$KEYCHAIN_PATH"
-                security list-keychains -d user \
-                  -s "$KEYCHAIN_PATH" login.keychain-db
-              ); then
-                imported=true
-              fi
-            fi
-
-            if [[ "$imported" == "true" ]]; then
-              IDENTITY_REPORT=$(
-                security find-identity -v -p codesigning "$KEYCHAIN_PATH"
-              )
-              SIGNING_IDENTITY=$(
-                printf '%s\n' "$IDENTITY_REPORT" |
-                  python3 scripts/select-signing-identity.py \
-                    --mode "$REQUESTED_SIGNING_MODE"
-              )
-
-              if [[ "$SIGNING_IDENTITY" != "-" ]]; then
-                certificate_usable=false
-                if security find-certificate \
-                    -c "Apple Development" \
-                    -p \
-                    "$KEYCHAIN_PATH" > "$CERTIFICATE_PEM" &&
-                  openssl x509 -checkend 0 -noout -in "$CERTIFICATE_PEM" &&
-                  security verify-cert \
-                    -c "$CERTIFICATE_PEM" \
-                    -p codeSign \
-                    -R ocsp \
-                    -R require \
-                    -k "$KEYCHAIN_PATH"; then
-                  bash scripts/create-signing-probe.sh "$SIGNING_PROBE"
-                  if codesign --force \
-                      --sign "$SIGNING_IDENTITY" \
-                      --keychain "$KEYCHAIN_PATH" \
-                      --timestamp=none \
-                      "$SIGNING_PROBE" &&
-                    codesign --verify --strict "$SIGNING_PROBE"; then
-                    certificate_usable=true
-                  fi
-                fi
-
-                if [[ "$certificate_usable" == "true" ]]; then
-                  SIGNING_KIND="apple-development"
-                  SIGNING_ENTITLEMENTS="IconChanger/IconChanger.entitlements"
-                  SIGNING_KEYCHAIN_FLAGS="--keychain $KEYCHAIN_PATH"
-                elif [[ "$REQUESTED_SIGNING_MODE" == "apple-development" ]]; then
-                  echo "The Apple Development certificate cannot sign valid code." >&2
-                  exit 1
-                else
-                  SIGNING_IDENTITY="-"
-                fi
-              fi
-            elif [[ "$REQUESTED_SIGNING_MODE" == "apple-development" ]]; then
-              echo "The Apple Development certificate could not be imported." >&2
-              exit 1
-            fi
-          fi
-
-          echo "Candidate signing mode: $SIGNING_KIND"
-          echo "KEYCHAIN_PATH=$KEYCHAIN_PATH" >> "$GITHUB_ENV"
-          echo "SIGNING_IDENTITY=$SIGNING_IDENTITY" >> "$GITHUB_ENV"
-          echo "SIGNING_KIND=$SIGNING_KIND" >> "$GITHUB_ENV"
-          echo "SIGNING_ENTITLEMENTS=$SIGNING_ENTITLEMENTS" >> "$GITHUB_ENV"
-          echo "SIGNING_KEYCHAIN_FLAGS=$SIGNING_KEYCHAIN_FLAGS" >> "$GITHUB_ENV"
 
       - name: Resolve packages
         run: |
@@ -186,31 +89,21 @@ jobs:
             -derivedDataPath build/DerivedData \
             MARKETING_VERSION="$VERSION" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
-            CODE_SIGN_STYLE=Manual \
-            CODE_SIGN_IDENTITY="$SIGNING_IDENTITY" \
-            OTHER_CODE_SIGN_FLAGS="$SIGNING_KEYCHAIN_FLAGS" \
+            CODE_SIGNING_ALLOWED=NO \
             -quiet
 
           ditto \
             build/DerivedData/Build/Products/Release/IconChanger.app \
             "$APP_PATH"
-          if [[ "$SIGNING_KIND" == "adhoc" ]]; then
-            codesign --force \
-              --sign - \
-              --options runtime \
-              --timestamp=none \
-              --entitlements "$SIGNING_ENTITLEMENTS" \
-              "$APP_PATH"
-          fi
-          codesign --verify --deep --strict --verbose=4 "$APP_PATH"
-          SIGNATURE_DETAILS=$(codesign -dv --verbose=4 "$APP_PATH" 2>&1)
-          if [[ "$SIGNING_KIND" == "apple-development" ]]; then
-            grep -F "Authority=Apple Development:" <<< "$SIGNATURE_DETAILS"
-          else
-            grep -F "Signature=adhoc" <<< "$SIGNATURE_DETAILS"
-          fi
-          scripts/validate-launchable-executable.sh \
-            "$APP_PATH/Contents/MacOS/IconChanger"
+
+      - name: Sign app with pinned release certificate
+        env:
+          ICONCHANGER_SIGNING_P12: ${{ secrets.ICONCHANGER_SIGNING_P12 }}
+          ICONCHANGER_SIGNING_PASSWORD: ${{ secrets.ICONCHANGER_SIGNING_PASSWORD }}
+        run: scripts/sign-release.sh "$APP_PATH"
+
+      - name: Check signed app launch
+        run: scripts/validate-launchable-executable.sh "$APP_PATH/Contents/MacOS/IconChanger"
 
       - name: Build styled DMG
         run: |
@@ -221,7 +114,15 @@ jobs:
 
           mkdir -p "$CANDIDATE_DIR"
           scripts/create-dmg.sh "$APP_PATH" "$DMG_PATH"
-          codesign --force --sign - "$DMG_PATH"
+
+      - name: Sign DMG with pinned release certificate
+        env:
+          ICONCHANGER_SIGNING_P12: ${{ secrets.ICONCHANGER_SIGNING_P12 }}
+          ICONCHANGER_SIGNING_PASSWORD: ${{ secrets.ICONCHANGER_SIGNING_PASSWORD }}
+        run: scripts/sign-release.sh "$DMG_PATH"
+
+      - name: Verify the packaged release
+        run: |
           scripts/validate-release-artifact.sh \
             "$DMG_PATH" \
             "$VERSION" \
@@ -238,13 +139,14 @@ jobs:
 
           umask 077
           SPARKLE_KEY_FILE="$RUNNER_TEMP/iconchanger-sparkle-key"
+          trap 'rm -f "$SPARKLE_KEY_FILE"' EXIT
           printf '%s' "$SPARKLE_KEY" > "$SPARKLE_KEY_FILE"
+          unset SPARKLE_KEY
           ED_SIGNATURE=$("$SIGN_UPDATE" -p --ed-key-file "$SPARKLE_KEY_FILE" "$DMG_PATH")
           "$SIGN_UPDATE" --verify \
             --ed-key-file "$SPARKLE_KEY_FILE" \
             "$DMG_PATH" \
             "$ED_SIGNATURE"
-          rm -f "$SPARKLE_KEY_FILE"
 
           DMG_SHA256=$(shasum -a 256 "$DMG_PATH" | awk '{print $1}')
           DMG_SIZE=$(stat -f%z "$DMG_PATH")
@@ -270,7 +172,8 @@ jobs:
             --arg tag "$TAG" \
             --arg source_sha "$SOURCE_SHA" \
             --arg repository "${{ github.repository }}" \
-            --arg signing "$SIGNING_KIND" \
+            --arg signing "self-signed" \
+            --arg certificate_sha256 "$(cat scripts/release-certificate.sha256)" \
             --arg sha256 "$DMG_SHA256" \
             --arg ed_signature "$ED_SIGNATURE" \
             --argjson dmg_size "$DMG_SIZE" \
@@ -282,6 +185,7 @@ jobs:
               source_sha: $source_sha,
               repository: $repository,
               signing: $signing,
+              certificate_sha256: $certificate_sha256,
               sha256: $sha256,
               dmg_size: $dmg_size,
               ed_signature: $ed_signature,
@@ -295,14 +199,3 @@ jobs:
           path: build/candidate/
           if-no-files-found: error
           retention-days: 14
-
-      - name: Clean up signing material
-        if: always()
-        run: |
-          rm -f \
-            "$RUNNER_TEMP/iconchanger-signing.p12" \
-            "$RUNNER_TEMP/iconchanger-signing.pem" \
-            "$RUNNER_TEMP/iconchanger-signing-probe"
-          if [[ -n "${KEYCHAIN_PATH:-}" ]]; then
-            security delete-keychain "$KEYCHAIN_PATH" 2>/dev/null || true
-          fi
