@@ -4,6 +4,27 @@
     <channel>
         <title>IconChanger</title>
         <item>
+                    <title>Version 1.5.2</title>
+                    <link>https://github.com/Bengerthelorf/macIconChanger</link>
+                    <sparkle:version>5010502900000</sparkle:version>
+                    <sparkle:shortVersionString>1.5.2</sparkle:shortVersionString>
+                    <pubDate>Tue, 29 Dec 2026 11:21:38 +0000</pubDate>
+                    <enclosure url="https://github.com/Bengerthelorf/macIconChanger/releases/download/v1.5.2/IconChanger.dmg"
+                    sparkle:edSignature="ZpQcVAWktNaV+Ga/Wfl7CZwrguLH0s/HZtTm6dgqE0AlqY5D8G0vjeaG11AF3VCXpmIJfpqYy82tXJSUhLakAg==" length="11114156"
+                    type="application/octet-stream"/>
+                    <description>
+                        <![CDATA[
+                    <h2>Version 1.5.2</h2>
+                    <ul>
+                        <li><strong>New:</strong> Preview the Dock on your wallpaper with native Liquid Glass and separate blur and fade controls</li>
+                        <li><strong>New:</strong> Group apps and folders separately and ask before reapplying saved icons</li>
+                        <li><strong>Fixed:</strong> Load macOSicons keys together on demand and stop repeated Keychain prompts after a denial</li>
+                        <li><strong>Fixed:</strong> Avoid duplicate App Management checks and recheck access on return from System Settings</li>
+                    </ul>
+                        ]]>
+                    </description>
+                </item>
+        <item>
                     <title>Version 1.5.1</title>
                     <link>https://github.com/Bengerthelorf/macIconChanger</link>
                     <sparkle:version>5010501900000</sparkle:version>
