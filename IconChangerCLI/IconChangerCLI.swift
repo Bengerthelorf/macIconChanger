@@ -883,7 +883,8 @@ struct ExportCommand: ParsableCommand {
             "apiRetryCount", "apiTimeoutSeconds", "apiMonthlyLimit", "cacheAPIResults",
             "extendedSearch", "automaticallyLoadIcons", "appAppearance",
             "iconGridSize", "showCustomIconBadge", "dockPreviewMode",
-            "dockPreviewWallpaper", "dockGlassIntensity", "wallpaperBleed", "wallpaperBlur",
+            "dockPreviewWallpaper", "dockGlassFollowsSystem", "dockGlassIntensity",
+            "wallpaperBleed", "wallpaperBlur", "wallpaperImageBlur",
             "runInBackground", "showInDock", "showInMenuBar", "launchBehavior",
             "enableScheduledRestore", "scheduledRestoreInterval",
             "customScheduledRestoreInterval", "useCustomScheduledRestoreInterval",
@@ -901,6 +902,9 @@ struct ExportCommand: ParsableCommand {
         }
         if exportedSettings["iconGridSize"] == nil {
             exportedSettings["iconGridSize"] = .int(96)
+        }
+        if exportedSettings["dockGlassFollowsSystem"] == nil {
+            exportedSettings["dockGlassFollowsSystem"] = .bool(true)
         }
         config.settings = exportedSettings
         let configData = try JSONEncoder().encode(config)

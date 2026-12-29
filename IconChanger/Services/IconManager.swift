@@ -115,15 +115,25 @@ class IconManager: ObservableObject {
     
     private func loadAppItems(grantedRoots: [URL]) -> [AppItem] {
         if UIReviewMode.isEnabled {
-            return ["/System/Applications/Notes.app", "/System/Applications/Mail.app", "/System/Applications/Calendar.app", "/Applications/Safari.app", "/Applications/Arc.app"]
-                .compactMap { path in
-                    let url = URL(fileURLWithPath: path)
-                    guard FileManager.default.fileExists(atPath: path) else { return nil }
+            var paths = ["/System/Applications/Notes.app", "/System/Applications/Mail.app", "/System/Applications/Calendar.app",
+                         "/System/Applications/Messages.app", "/Applications/Safari.app", "/Applications/Arc.app",
+                         "/Applications/ChatGPT.app", "/Applications/Zotero.app"]
+            // Opt in to a full row of local Dock icons when checking overflow.
+            // Ordinary UI reviews keep their small, deterministic list.
+            if ProcessInfo.processInfo.environment["ICONCHANGER_UI_REVIEW_DOCK"] == "1" {
+                paths += DockLayout.load().allPaths.filter {
+                    $0.hasPrefix("/Applications/") || $0.hasPrefix("/System/Applications/")
+                }
+            }
+            let urls = paths.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath() }
+            return AppDiscoveryPolicy.uniqueByPath(urls, path: { $0.path })
+                .compactMap { url in
+                    guard let discovery = AppDiscoveryPolicy.application(at: url) else { return nil }
                     return AppItem(
                         name: url.deletingPathExtension().lastPathComponent,
                         url: url,
                         originalAppInfo: nil,
-                        discovery: AppDiscoveryPolicy.application(at: url)
+                        discovery: discovery
                     )
                 }
                 .sorted { $0.name < $1.name }

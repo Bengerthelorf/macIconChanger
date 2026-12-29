@@ -27,6 +27,7 @@
 		A30000350000000100000004 /* SetupMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000350000000100000002 /* SetupMonitor.swift */; };
 		A30000360000000100000002 /* IconInteractionPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000360000000100000001 /* IconInteractionPolicy.swift */; };
 		A30000410000000100000002 /* MacIconCrop.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000410000000100000001 /* MacIconCrop.swift */; };
+		A30000470000000100000002 /* DesktopWallpaper.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000470000000100000001 /* DesktopWallpaper.swift */; };
 		A30000300000000100000002 /* SudoPermissionProbePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000300000000100000001 /* SudoPermissionProbePolicy.swift */; };
 		A30000240000000100000003 /* IconAppearancePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000240000000100000001 /* IconAppearancePolicy.swift */; };
 		A30000240000000100000004 /* IconAppearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000240000000100000002 /* IconAppearance.swift */; };
@@ -126,6 +127,7 @@
 		A30000350000000100000002 /* SetupMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupMonitor.swift; sourceTree = "<group>"; };
 		A30000360000000100000001 /* IconInteractionPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IconInteractionPolicy.swift; sourceTree = "<group>"; };
 		A30000410000000100000001 /* MacIconCrop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacIconCrop.swift; sourceTree = "<group>"; };
+		A30000470000000100000001 /* DesktopWallpaper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesktopWallpaper.swift; sourceTree = "<group>"; };
 		A30000300000000100000001 /* SudoPermissionProbePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SudoPermissionProbePolicy.swift; sourceTree = "<group>"; };
 		A30000240000000100000001 /* IconAppearancePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IconAppearancePolicy.swift; sourceTree = "<group>"; };
 		A30000240000000100000002 /* IconAppearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IconAppearance.swift; sourceTree = "<group>"; };
@@ -326,6 +328,7 @@
 				A30000350000000100000002 /* SetupMonitor.swift */,
 				A30000360000000100000001 /* IconInteractionPolicy.swift */,
 				A30000410000000100000001 /* MacIconCrop.swift */,
+				A30000470000000100000001 /* DesktopWallpaper.swift */,
 				A30000300000000100000001 /* SudoPermissionProbePolicy.swift */,
 				A30000240000000100000001 /* IconAppearancePolicy.swift */,
 				A30000240000000100000002 /* IconAppearance.swift */,
@@ -590,6 +593,7 @@
 				A30000350000000100000004 /* SetupMonitor.swift in Sources */,
 				A30000360000000100000002 /* IconInteractionPolicy.swift in Sources */,
 				A30000410000000100000002 /* MacIconCrop.swift in Sources */,
+				A30000470000000100000002 /* DesktopWallpaper.swift in Sources */,
 				A30000300000000100000002 /* SudoPermissionProbePolicy.swift in Sources */,
 				A30000240000000100000003 /* IconAppearancePolicy.swift in Sources */,
 				A30000240000000100000004 /* IconAppearance.swift in Sources */,

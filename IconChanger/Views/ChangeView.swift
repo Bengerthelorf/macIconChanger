@@ -15,6 +15,7 @@ struct ChangeView: View {
     @State private var activeFetch: IconFetchInteractionEvent?
     @State private var remoteIcons: [IconRes] = []
     let setPath: AppItem
+    let showsDockPreview: Bool
     let requestRestore: () -> Void
 
     @StateObject private var iconManager = IconManager.shared
@@ -52,6 +53,7 @@ struct ChangeView: View {
             let imageSize = IconGridLayout.size(for: iconGridSize)
             let numberOfColumns = IconGridLayout.columnCount(width: geometry.size.width, iconSize: imageSize)
             let columns = Array(repeating: GridItem(.fixed(imageSize), spacing: IconGridLayout.spacing), count: numberOfColumns)
+            let fadeHeight: CGFloat = showsDockPreview ? 28 : 0
 
             ScrollView() {
                 VStack {
@@ -136,6 +138,18 @@ struct ChangeView: View {
                     }
                 }
                 .padding(IconGridLayout.inset)
+                .padding(.top, max(0, fadeHeight - IconGridLayout.inset))
+            }
+            .mask {
+                // The first row starts below the fade. Only content moving under the Dock fades.
+                VStack(spacing: 0) {
+                    if showsDockPreview {
+                        LinearGradient(colors: [.clear, .black.opacity(0.2), .black.opacity(0.8), .black],
+                                       startPoint: .top, endPoint: .bottom)
+                            .frame(height: fadeHeight)
+                    }
+                    Color.black
+                }
             }
         }
         .overlay(
@@ -148,7 +162,8 @@ struct ChangeView: View {
         .onDrop(of: [.image, .fileURL], isTargeted: $isDragOver) { providers in
             handleDrop(providers: providers)
         }
-        .padding(10)
+        .padding([.horizontal, .bottom], 10)
+        .padding(.top, showsDockPreview ? 0 : 10)
         .overlay(alignment: .bottom) {
             if let favoriteNotice {
                 Label("Saved to Favorites", systemImage: "star.fill")

@@ -52,8 +52,11 @@ final class AppSettings: ObservableObject {
         .init(key: "showCustomIconBadge", type: .bool(true),       flags: .exported),
         .init(key: "dockPreviewMode",     type: .string("dockOnly"), flags: .exported),
         .init(key: "dockPreviewWallpaper", type: .bool(true),      flags: .exported),
-        .init(key: "dockGlassIntensity",  type: .double(0.5),     flags: .exported),
+        .init(key: DockPreviewPolicy.followsSystemKey, type: .bool(true), flags: .exported),
+        .init(key: DockPreviewPolicy.tintKey, type: .double(DockPreviewPolicy.defaultTint), flags: .exported),
         .init(key: "wallpaperBleed",      type: .double(60),      flags: .exported),
+        .init(key: DockPreviewPolicy.imageBlurKey, type: .double(0), flags: .exported),
+        // Preserve the old mask radius when round-tripping backups for earlier releases.
         .init(key: "wallpaperBlur",       type: .double(28),      flags: .exported),
 
         // Background service
@@ -198,15 +201,14 @@ final class AppSettings: ObservableObject {
         return definitions.first { $0.key == resolved }
     }
 
-    private func defaultString(_ def: SettingDef) -> String {
-        if case .string(let d) = def.type { return d }
-        return ""
-    }
-
     private func importedValue(_ value: ConfigurationValue, for def: SettingDef) -> Any? {
         switch (def.type, value) {
         case (.int, .int(let size)) where def.key == IconGridLayout.sizeKey:
             return Int(IconGridLayout.size(for: size))
+        case (.double, .int(let number)) where def.key == DockPreviewPolicy.tintKey:
+            return DockPreviewPolicy.bounded(Double(number), to: DockPreviewPolicy.tintRange)
+        case (.double, .double(let number)) where def.key == DockPreviewPolicy.tintKey:
+            return DockPreviewPolicy.bounded(number, to: DockPreviewPolicy.tintRange)
         case (.double, .int(let number)):
             // JSON encodes whole-valued slider settings such as 60.0 as 60.
             return Double(number)

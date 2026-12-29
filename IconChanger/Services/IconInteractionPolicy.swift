@@ -109,7 +109,73 @@ enum IconApplicationTransaction {
     }
 }
 
+/// One cell per tile. The running light stays inside the lower inset, so
+/// names, running state and accessibility labels never move the artwork.
+struct DockStripMetrics {
+    static let standard = DockStripMetrics(scale: 1)
+    static let settings = DockStripMetrics(scale: 0.72)
+
+    let scale: CGFloat
+    var iconSize: CGFloat { (50 * scale).rounded() }
+    var pitch: CGFloat { (54 * scale).rounded() }
+    var height: CGFloat { (70 * scale).rounded() }
+    var cornerRadius: CGFloat { (20 * scale).rounded() }
+    var inset: CGFloat { (10 * scale).rounded() }
+
+    /// The glass insets stay outside the scroller. A half-visible neighbour
+    /// would otherwise peek through the rounded ends even at rest.
+    func viewportWidth(count: Int, available: CGFloat) -> CGFloat {
+        let room = max(0, available - 2 * inset)
+        let slots = max(1, (room / pitch).rounded(.down))
+        return min(room, min(slots, CGFloat(count)) * pitch)
+    }
+}
+
 enum DockPreviewPolicy {
+    // wallpaperBlur in 1.5.1 was a mask radius (28–40 pt), not a photo blur.
+    static let imageBlurKey = "wallpaperImageBlur"
+    static let imageBlurRange = 0.0...24.0
+    static let fadeRange = 20.0...160.0
+    static let followsSystemKey = "dockGlassFollowsSystem"
+    static let tintKey = "dockGlassIntensity"
+    static let defaultTint = 0.5
+    static let tintRange = 0.0...1.0
+
+    enum GlassStyle: Equatable {
+        case regular
+        case clear
+        case tinted(Double)
+    }
+
+    static func glassStyle(followsSystem: Bool, hasWallpaper: Bool, reduceTransparency: Bool,
+                           value: Double) -> GlassStyle {
+        guard !reduceTransparency else { return .regular }
+        // Keep macOS in charge of untinted glass. A strip of icons over a photo
+        // can use clear glass, unlike a text control on the window background.
+        if followsSystem { return hasWallpaper ? .clear : .regular }
+        let tint = bounded(value, to: tintRange)
+        return tint > 0 ? .tinted(tint) : .clear
+    }
+
+    // Only the unmodified system Calendar gets a live date in the preview.
+    static func showsCalendarDate(path: String, hasCustomIcon: @autoclosure () -> Bool) -> Bool {
+        path == "/System/Applications/Calendar.app" && !hasCustomIcon()
+    }
+
+    static func calendarLabel(for date: Date, calendar: Calendar = .autoupdatingCurrent,
+                              locale: Locale = .autoupdatingCurrent) -> (weekday: String, day: String) {
+        var format = Date.FormatStyle().weekday(.abbreviated).locale(locale)
+        format.calendar = calendar
+        format.timeZone = calendar.timeZone
+        let day = calendar.component(.day, from: date)
+        return (date.formatted(format), day.formatted(.number.grouping(.never).locale(locale)))
+    }
+
+    static func bounded(_ value: Double, to range: ClosedRange<Double>) -> Double {
+        guard value.isFinite else { return range.lowerBound }
+        return min(range.upperBound, max(range.lowerBound, value))
+    }
+
     static func shouldShow(mode: String, isDockFilter: Bool, isFolderFilter: Bool) -> Bool {
         !isFolderFilter && mode != "never" && (mode == "always" || isDockFilter)
     }

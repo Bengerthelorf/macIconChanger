@@ -21,26 +21,28 @@ Move the **Icon Size** slider to resize the grid in search results, local icons,
 
 ## Dock Preview
 
-The Dock Preview shows a live preview of how your customized icons look in the macOS Dock.
+Hover over an icon to see its name, or click it to select the app. Short rows are centered. Scroll sideways to see more icons. Selecting a Dock app in the sidebar brings its icon into view. The built-in Calendar shows the local date unless you have set a custom icon.
 
 ### Preview Mode
 
 - **Only When Dock Filter** — shows the Dock Preview only when you filter by Dock apps
-- **Always** — always shows the Dock Preview at the top of the detail area
-- **Never** — hides the preview even when filtering by Dock apps
+- **Always** — keeps the preview at the top of the detail area except in the Folders filter
+- **Never** — hides the preview and its display controls
 
 ### Wallpaper Background
 
-Toggle **Show Wallpaper Background** to display your desktop wallpaper behind the Dock Preview, matching the real Dock appearance.
+Turn on **Show Wallpaper Background** to see your desktop picture behind the Dock. For video wallpapers, the preview uses a still frame when available.
 
-When enabled, two additional sliders appear:
+- **Wallpaper Blur** (0–24 pt) softens the picture itself. Set it to 0 to keep the original detail.
+- **Wallpaper Fade Length** (20–160 pt) sets how far the picture fades into the window below the Dock.
 
-- **Wallpaper Spread** (50–120) — controls how far the wallpaper extends beyond the Dock area
-- **Wallpaper Blur** (28–40) — controls the blur intensity of the wallpaper behind the Dock
+### Liquid Glass (macOS 26 and later)
 
-### Dock Glass Intensity (macOS 26+)
+**Follow System** uses native glass without a custom tint. The preview uses clear glass over the lower part of your wallpaper and standard glass on a plain window background. This setting is independent of the app’s light or dark appearance.
 
-On macOS Tahoe and later, a **Dock Glass Intensity** slider (0–1) controls the translucency of the Liquid Glass Dock frame in the preview.
+Choose **Custom** to reveal the slider below the preview. Move it left for clearer glass or right for a stronger tint. Switching back to **Follow System** keeps your last slider position. When **Reduce Transparency** is on in macOS Accessibility settings, the system controls the material and the manual controls are unavailable.
+
+These changes affect only the preview in IconChanger.
 
 ## Language
 

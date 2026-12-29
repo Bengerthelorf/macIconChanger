@@ -22,6 +22,56 @@ struct DockLayout: Equatable {
     var runningPaths: Set<String> = []     // all currently running app paths
     var runningOnlyOrdered: [String] = []  // running-but-not-pinned, in launch order
     var allPaths: Set<String> = []         // union for filtering
+    var showsRunningIndicators = true
+
+    /// Reads the full Dock layout: pinned apps (ordered) + running apps.
+    static func load() -> DockLayout {
+        var layout = DockLayout()
+        var pinnedSet = Set<String>()
+
+        // 1. Pinned (persistent) apps — ordered as they appear in Dock
+        let plistPath = NSHomeDirectory() + "/Library/Preferences/com.apple.dock.plist"
+        if let dict = NSDictionary(contentsOfFile: plistPath) {
+            layout.showsRunningIndicators = dict["show-process-indicators"] as? Bool ?? true
+            let persistentApps = dict["persistent-apps"] as? [[String: Any]] ?? []
+            for app in persistentApps {
+                if let tileData = app["tile-data"] as? [String: Any],
+                   let fileData = tileData["file-data"] as? [String: Any],
+                   let urlString = fileData["_CFURLString"] as? String {
+                    let url = urlString.hasPrefix("/") ? URL(fileURLWithPath: urlString) : URL(string: urlString)
+                    guard let url, url.isFileURL else { continue }
+                    let path = AppDiscoveryPolicy.comparisonPath(for: url)
+                    if pinnedSet.insert(path).inserted {
+                        layout.pinnedPaths.append(path)
+                    }
+                }
+            }
+        }
+
+        // 2. Currently running GUI apps (ordered by runningApplications array ≈ launch order)
+        for app in NSWorkspace.shared.runningApplications {
+            guard app.activationPolicy == .regular,
+                  let bundleURL = app.bundleURL else { continue }
+            let path = AppDiscoveryPolicy.comparisonPath(for: bundleURL)
+            if layout.runningPaths.insert(path).inserted && !pinnedSet.contains(path) {
+                layout.runningOnlyOrdered.append(path)
+            }
+        }
+
+        // 3. Union for filtering
+        layout.allPaths = pinnedSet.union(layout.runningPaths)
+
+        return layout
+    }
+
+    func indicatesRunning(_ app: AppItem) -> Bool {
+        showsRunningIndicators && runningPaths.contains(app.comparisonPath)
+    }
+
+    func resolvedApps(in apps: [AppItem]) -> (pinned: [AppItem], runningOnly: [AppItem]) {
+        let lookup = Dictionary(apps.map { ($0.comparisonPath, $0) }, uniquingKeysWith: { first, _ in first })
+        return (pinnedPaths.compactMap { lookup[$0] }, runningOnlyOrdered.compactMap { lookup[$0] })
+    }
 }
 
 private struct FocusIconSearch: FocusedValueKey {
@@ -114,6 +164,7 @@ struct IconList: View {
     @State private var badgeRevision = 0
     @State private var hasIndexed = false
     @State private var dockBarHeight: CGFloat = 0
+    @State private var dockWallpaper: DockImageTone?
 
     private var customIconScanRevision: Int? {
         showCustomIconBadge || appFilter == .customized || appFilter == .notCustomized ? badgeRevision : nil
@@ -156,8 +207,13 @@ struct IconList: View {
 
     private func refreshDockLayoutIfVisible() {
         if shouldShowDockPreview || appFilter == .dock {
-            dockLayout = Self.loadDockLayout()
+            dockLayout = DockLayout.load()
         }
+    }
+
+    private func refreshDisplayedIcons() {
+        AppIconCache.shared.removeAll()
+        iconManager.iconRefreshTrigger = UUID()
     }
 
     private func addFolder() {
@@ -331,7 +387,9 @@ struct IconList: View {
                         DockPreviewBar(
                             allApps: iconManager.apps,
                             dockLayout: dockLayout,
+                            selection: selectedApp?.id,
                             refreshTrigger: iconManager.iconRefreshTrigger,
+                            wallpaper: dockWallpaper,
                             appFilter: appFilter,
                             customizedPaths: customizedPaths,
                             onSelectApp: { app in
@@ -349,7 +407,8 @@ struct IconList: View {
                     }
 
                     if let app = selectedApp {
-                        ChangeView(setPath: app, requestRestore: { appToRestore = app })
+                        ChangeView(setPath: app, showsDockPreview: shouldShowDockPreview,
+                                   requestRestore: { appToRestore = app })
                             .id(app.id)
                     } else {
                         emptyDetail(empty: matches.isEmpty, query: query)
@@ -358,6 +417,7 @@ struct IconList: View {
                 }
             }
             .onPreferenceChange(DockBarHeightKey.self) { dockBarHeight = $0 }
+            .onPreferenceChange(DockWallpaperToneKey.self) { dockWallpaper = $0 }
         }
         .navigationSplitViewStyle(.prominentDetail)
         .overlay(alignment: .bottomTrailing) {
@@ -443,9 +503,15 @@ struct IconList: View {
             refreshDockLayoutIfVisible()
             badgeRevision &+= 1
         }
+        .onReceive(DistributedNotificationCenter.default()
+            .publisher(for: Notification.Name("AppleInterfaceThemeChangedNotification"))
+            .receive(on: RunLoop.main)) { _ in
+            // Refresh cached workspace artwork even if the window's own theme is fixed.
+            refreshDisplayedIcons()
+        }
         .onChange(of: dockPreviewMode) { newMode in
             if newMode == "always" {
-                dockLayout = Self.loadDockLayout()
+                dockLayout = DockLayout.load()
             }
         }
         .onChange(of: iconManager.iconRefreshTrigger) { _ in
@@ -532,10 +598,7 @@ struct IconList: View {
         }
 
         ToolbarItem(placement: .automatic) {
-            Button {
-                AppIconCache.shared.removeAll()
-                iconManager.iconRefreshTrigger = UUID()
-            } label: {
+            Button(action: refreshDisplayedIcons) {
                 Image(systemName: "arrow.clockwise")
             }
             .accessibilityLabel("Refresh Icon Display")
@@ -677,45 +740,6 @@ struct IconList: View {
         }
     }
 
-    /// Reads the full Dock layout: pinned apps (ordered) + running apps.
-    static func loadDockLayout() -> DockLayout {
-        var layout = DockLayout()
-        var pinnedSet = Set<String>()
-
-        // 1. Pinned (persistent) apps — ordered as they appear in Dock
-        let plistPath = NSHomeDirectory() + "/Library/Preferences/com.apple.dock.plist"
-        if let dict = NSDictionary(contentsOfFile: plistPath),
-           let persistentApps = dict["persistent-apps"] as? [[String: Any]] {
-            for app in persistentApps {
-                if let tileData = app["tile-data"] as? [String: Any],
-                   let fileData = tileData["file-data"] as? [String: Any],
-                   let urlString = fileData["_CFURLString"] as? String {
-                    let url = urlString.hasPrefix("/") ? URL(fileURLWithPath: urlString) : URL(string: urlString)
-                    guard let url, url.isFileURL else { continue }
-                    let path = AppDiscoveryPolicy.comparisonPath(for: url)
-                    if pinnedSet.insert(path).inserted {
-                        layout.pinnedPaths.append(path)
-                    }
-                }
-            }
-        }
-
-        // 2. Currently running GUI apps (ordered by runningApplications array ≈ launch order)
-        for app in NSWorkspace.shared.runningApplications {
-            guard app.activationPolicy == .regular,
-                  let bundleURL = app.bundleURL else { continue }
-            let path = AppDiscoveryPolicy.comparisonPath(for: bundleURL)
-            if layout.runningPaths.insert(path).inserted && !pinnedSet.contains(path) {
-                layout.runningOnlyOrdered.append(path)
-            }
-        }
-
-        // 3. Union for filtering
-        layout.allPaths = pinnedSet.union(layout.runningPaths)
-
-        return layout
-    }
-
     /// Restarts the Dock process to force icon refresh.
     static func refreshDock() {
         Task {
@@ -773,103 +797,46 @@ struct IconView: View {
 
 // MARK: - Dock Glass Effect
 
-/// Applies Liquid Glass on macOS 26+, falls back to ultraThinMaterial on older versions.
 struct DockGlassModifier: ViewModifier {
-    @AppStorage("dockGlassIntensity") private var intensity: Double = 0.5
+    @AppStorage(DockPreviewPolicy.followsSystemKey) private var followsSystem = true
+    @AppStorage(DockPreviewPolicy.tintKey) private var tint = DockPreviewPolicy.defaultTint
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var windowScheme
+    let wallpaper: DockImageTone?
+    var metrics: DockStripMetrics = .standard
 
-    private let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+    @available(macOS 26, *)
+    private func glass(for style: DockPreviewPolicy.GlassStyle) -> Glass {
+        switch style {
+        case .regular: return .regular
+        case .clear: return .clear
+        case .tinted(let strength): return .clear.tint(Color(white: 0.20).opacity(0.68 * strength))
+        }
+    }
+
+    private func scheme(for style: DockPreviewPolicy.GlassStyle) -> ColorScheme {
+        if style == .regular { return windowScheme }
+        if case .tinted(let amount) = style, amount > 0.7 { return .dark }
+        switch wallpaper {
+        case .dark: return .dark
+        case .light: return .light
+        case nil: return windowScheme
+        }
+    }
 
     func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: metrics.cornerRadius, style: .continuous)
         if #available(macOS 26, *) {
+            let style = DockPreviewPolicy.glassStyle(
+                followsSystem: followsSystem, hasWallpaper: wallpaper != nil,
+                reduceTransparency: reduceTransparency, value: tint
+            )
             content
-                .glassEffect(
-                    .regular.tint(Color.white.opacity(intensity * 0.6)),
-                    in: shape
-                )
+                .glassEffect(glass(for: style), in: shape)
+                .environment(\.colorScheme, scheme(for: style))
         } else {
-            content
-                .background(shape.fill(.ultraThinMaterial))
-                .overlay(shape.strokeBorder(Color.white.opacity(0.2), lineWidth: 0.5))
+            content.background(.regularMaterial, in: shape)
         }
-    }
-}
-
-// MARK: - Wallpaper Loader
-
-final class WallpaperLoader: ObservableObject {
-    static let shared = WallpaperLoader()
-    @Published var wallpaperImage: NSImage?
-
-    private var observers: [NSObjectProtocol] = []
-
-    private init() {
-        loadWallpaper()
-        observers.append(
-            NSWorkspace.shared.notificationCenter.addObserver(
-                forName: NSWorkspace.didActivateApplicationNotification,
-                object: nil, queue: .main
-            ) { [weak self] notification in
-                guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-                      app.bundleIdentifier == Bundle.main.bundleIdentifier else { return }
-                self?.loadWallpaper()
-            }
-        )
-        observers.append(
-            NSWorkspace.shared.notificationCenter.addObserver(
-                forName: NSWorkspace.activeSpaceDidChangeNotification,
-                object: nil, queue: .main
-            ) { [weak self] _ in
-                self?.loadWallpaper()
-            }
-        )
-    }
-
-    deinit {
-        for observer in observers {
-            NSWorkspace.shared.notificationCenter.removeObserver(observer)
-        }
-    }
-
-    func loadWallpaper() {
-        if let captured = Self.captureDesktopWindow() {
-            wallpaperImage = captured
-            return
-        }
-        if let screen = NSScreen.main,
-           let url = NSWorkspace.shared.desktopImageURL(for: screen),
-           let image = NSImage(contentsOf: url) {
-            wallpaperImage = image
-            return
-        }
-        wallpaperImage = nil
-    }
-
-    private static func captureDesktopWindow() -> NSImage? {
-        guard let screen = NSScreen.main else { return nil }
-        guard let windowList = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else { return nil }
-
-        for info in windowList {
-            let owner = info[kCGWindowOwnerName as String] as? String ?? ""
-            let layer = info[kCGWindowLayer as String] as? Int ?? 0
-
-            guard owner == "Dock", layer <= -2_000_000_000 else { continue }
-            guard let windowID = info[kCGWindowNumber as String] as? Int else { continue }
-
-            if let cgImage = Self.captureWindow(windowID: CGWindowID(windowID), frame: screen.frame) {
-                return NSImage(cgImage: cgImage, size: screen.frame.size)
-            }
-        }
-        return nil
-    }
-
-    @available(macOS, deprecated: 14.0, message: "Migrate to ScreenCaptureKit when minimum deployment target is macOS 14+")
-    private static func captureWindow(windowID: CGWindowID, frame: CGRect) -> CGImage? {
-        CGWindowListCreateImage(
-            frame,
-            .optionIncludingWindow,
-            windowID,
-            [.bestResolution]
-        )
     }
 }
 
@@ -882,53 +849,130 @@ struct DockBarHeightKey: PreferenceKey {
     }
 }
 
+struct DockWallpaperToneKey: PreferenceKey {
+    static let defaultValue: DockImageTone? = nil
+    static func reduce(value: inout DockImageTone?, nextValue: () -> DockImageTone?) {
+        value = nextValue() ?? value
+    }
+}
+
+/// NSScreen.main can belong to Settings or another window on a different display.
+private struct PreviewScreenReader: NSViewRepresentable {
+    let changed: (NSScreen?) -> Void
+
+    final class Probe: NSView {
+        var changed: ((NSScreen?) -> Void)?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            NotificationCenter.default.removeObserver(self, name: NSWindow.didChangeScreenNotification, object: nil)
+            guard let window else { return }
+            NotificationCenter.default.addObserver(self, selector: #selector(reportScreen),
+                                                   name: NSWindow.didChangeScreenNotification, object: window)
+            DispatchQueue.main.async { [weak self] in self?.reportScreen() }
+        }
+
+        @objc private func reportScreen() { changed?(window?.screen) }
+    }
+
+    func makeNSView(context: Context) -> Probe { Probe() }
+    func updateNSView(_ view: Probe, context: Context) { view.changed = changed }
+}
+
 struct DockPreviewWallpaper: View {
     let barHeight: CGFloat
-    @StateObject private var wallpaperLoader = WallpaperLoader.shared
-    @AppStorage("wallpaperBleed") private var wallpaperBleed: Double = 60
-    @AppStorage("wallpaperBlur") private var wallpaperBlur: Double = 28
+    var metrics: DockStripMetrics = .standard
+    var fadeScale: CGFloat = 1
+    @AppStorage("wallpaperBleed") private var fadeLength: Double = 60
+    @AppStorage(DockPreviewPolicy.imageBlurKey) private var imageBlur: Double = 0
+    @State private var screen: NSScreen?
+    @State private var refreshID = 0
+    @State private var source: DesktopWallpaper?
+    @State private var displaySize: CGSize = .zero
+    @State private var band: DockWallpaperBand?
 
     var body: some View {
         GeometryReader { geo in
-            if let wallpaper = wallpaperLoader.wallpaperImage {
-                let blur = CGFloat(max(wallpaperBlur, 28))
-                let bleed = CGFloat(max(wallpaperBleed, 50, blur * 2))
-                let fullW = geo.size.width
-                let safeLeading = geo.safeAreaInsets.leading
-                let detailW = fullW - safeLeading
-                let totalW = fullW + bleed * 2
-                let totalH = barHeight + bleed * 2
-                let screenAspect = wallpaper.size.width / wallpaper.size.height
-                let imgW = totalW
-                let imgH = imgW / screenAspect
-
-                Image(nsImage: wallpaper)
+            if let band {
+                let blur = DockPreviewPolicy.bounded(imageBlur, to: DockPreviewPolicy.imageBlurRange)
+                let fade = DockPreviewPolicy.bounded(fadeLength, to: DockPreviewPolicy.fadeRange) * fadeScale
+                let topFade: CGFloat = 56
+                let extent = topFade + barHeight
+                let scale = max(metrics.scale, geo.size.width / band.size.width, extent / band.size.height)
+                let photo = Image(decorative: band.desktop, scale: 1)
                     .resizable()
-                    .frame(width: imgW, height: imgH)
-                    .frame(width: totalW, height: totalH)
-                    .clipped()
-                    .mask(
-                        RoundedRectangle(cornerRadius: 12)
-                            .frame(width: detailW, height: barHeight)
-                            .blur(radius: blur)
-                            .frame(width: totalW, height: totalH)
-                            .offset(x: safeLeading / 2)
-                    )
-                    .position(x: fullW / 2, y: barHeight / 2)
+                    .frame(width: band.size.width * scale, height: band.size.height * scale)
+                // The picture ends at the screen edge. Mirror its last section
+                // into the fade instead of stretching a few rows into streaks.
+                VStack(spacing: 0) {
+                    photo.frame(width: geo.size.width, height: extent, alignment: .bottom)
+                        .clipped()
+                    photo.frame(width: geo.size.width, height: DockPreviewPolicy.fadeRange.upperBound * fadeScale,
+                                alignment: .bottom)
+                        .clipped()
+                        .scaleEffect(x: 1, y: -1)
+                }
+                .blur(radius: blur * metrics.scale, opaque: true)
+                .clipped()
+                .mask(alignment: .top) {
+                    VStack(spacing: 0) {
+                        LinearGradient(colors: [.clear, .black.opacity(0.25), .black],
+                                       startPoint: .top, endPoint: .bottom)
+                            .frame(height: topFade)
+                        Color.black.frame(height: barHeight)
+                        LinearGradient(colors: [.black, .black.opacity(0.38), .black.opacity(0.12), .clear],
+                                       startPoint: .top, endPoint: .bottom)
+                            .frame(height: fade)
+                    }
+                }
+                .offset(y: -topFade)
             }
         }
         .frame(height: barHeight)
+        .preference(key: DockWallpaperToneKey.self, value: band?.tone)
+        .background(PreviewScreenReader { newScreen in
+            screen = newScreen
+            refreshID &+= 1
+        })
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshID &+= 1
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
+            refreshID &+= 1
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.activeSpaceDidChangeNotification)) { _ in
+            refreshID &+= 1
+        }
+        .task(id: refreshID) {
+            guard let screen else { return }
+            let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
+            let uuid = number.flatMap { CGDisplayCreateUUIDFromDisplayID($0.uint32Value)?.takeRetainedValue() }
+            let displayID = uuid.map { CFUUIDCreateString(nil, $0) as String }
+            let next = DesktopWallpaper.resolve(desktopURL: NSWorkspace.shared.desktopImageURL(for: screen),
+                                                displayID: displayID)
+            let size = screen.frame.size
+            guard next != source || size != displaySize || band == nil else { return }
+            let frame = await next.dockBand(display: size)
+            guard !Task.isCancelled else { return }
+            source = next
+            displaySize = size
+            band = frame
+        }
         .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
 struct DockPreviewBar: View {
     let allApps: [AppItem]
     let dockLayout: DockLayout
+    let selection: AppItem.ID?
     let refreshTrigger: UUID
+    let wallpaper: DockImageTone?
     var appFilter: AppFilter = .all
     var customizedPaths: Set<String> = []
     var onSelectApp: ((AppItem) -> Void)?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private func shouldShow(_ app: AppItem) -> Bool {
         switch appFilter {
@@ -942,11 +986,97 @@ struct DockPreviewBar: View {
     }
 
     private var resolvedApps: (pinned: [AppItem], runningOnly: [AppItem]) {
-        let lookup = Dictionary(allApps.map { ($0.comparisonPath, $0) }, uniquingKeysWith: { first, _ in first })
-        return (
-            pinned: dockLayout.pinnedPaths.compactMap { lookup[$0] }.filter { shouldShow($0) },
-            runningOnly: dockLayout.runningOnlyOrdered.compactMap { lookup[$0] }.filter { shouldShow($0) }
-        )
+        let apps = dockLayout.resolvedApps(in: allApps)
+        return (apps.pinned.filter(shouldShow), apps.runningOnly.filter(shouldShow))
+    }
+
+    private var restartButton: some View {
+        Button {
+            IconList.refreshDock()
+        } label: {
+            Label("Refresh Dock", systemImage: "arrow.clockwise")
+                .font(.caption)
+        }
+        .controlSize(.small)
+        .help("Restart the Dock to refresh all icons")
+    }
+
+    private func tile(_ app: AppItem) -> some View {
+        Button {
+            onSelectApp?(app)
+        } label: {
+            DockPreviewIcon(app: app, refreshTrigger: refreshTrigger,
+                            isRunning: dockLayout.indicatesRunning(app))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(verbatim: app.name))
+        .help(Text(verbatim: app.name))
+    }
+
+    private func strip(pinned: [AppItem], runningOnly: [AppItem]) -> some View {
+        let metrics = DockStripMetrics.standard
+        let apps = pinned + runningOnly
+        let divider = pinned.isEmpty ? nil : runningOnly.first?.id
+        let row = HStack(spacing: 0) {
+            ForEach(apps) { app in
+                tile(app).overlay(alignment: .leading) {
+                    if app.id == divider {
+                        Capsule()
+                            .fill(.primary.opacity(0.27))
+                            .frame(width: 1, height: metrics.iconSize)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .id(app.id)
+            }
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        return GeometryReader { geo in
+            let width = metrics.viewportWidth(count: apps.count, available: geo.size.width)
+            Group {
+                if width >= CGFloat(apps.count) * metrics.pitch {
+                    row
+                } else {
+                    scrollingStrip(row, selection: apps.first(where: { $0.id == selection })?.id)
+                }
+            }
+            .frame(width: width, height: metrics.height)
+            .padding(.horizontal, metrics.inset)
+            .modifier(DockGlassModifier(wallpaper: wallpaper))
+            .frame(maxWidth: .infinity)
+        }
+        .frame(height: metrics.height)
+    }
+
+    private func scrollingStrip(_ row: some View, selection: AppItem.ID?) -> some View {
+        ScrollViewReader { proxy in
+            Group {
+                if #available(macOS 14, *) {
+                    ScrollView(.horizontal, showsIndicators: false) { row.scrollTargetLayout() }
+                        .scrollTargetBehavior(.viewAligned)
+                } else {
+                    ScrollView(.horizontal, showsIndicators: false) { row }
+                }
+            }
+            .mask { scrollMask }
+            .onAppear { if let selection { proxy.scrollTo(selection) } }
+            .onChange(of: selection) { id in
+                guard let id else { return }
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                    proxy.scrollTo(id)
+                }
+            }
+        }
+    }
+
+    private var scrollMask: some View {
+        HStack(spacing: 0) {
+            LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
+                .frame(width: 6)
+            Color.black
+            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                .frame(width: 6)
+        }
     }
 
     var body: some View {
@@ -955,74 +1085,25 @@ struct DockPreviewBar: View {
             HStack {
                 Text("Dock Preview")
                     .font(.headline)
+                    .foregroundStyle(wallpaper == .dark ? Color.white : wallpaper == .light ? .black : .primary)
+                    .shadow(color: wallpaper == .dark ? .black.opacity(0.8) : .clear, radius: 2, y: 1)
                 Spacer()
-                Button {
-                    IconList.refreshDock()
-                } label: {
-                    Label("Refresh Dock", systemImage: "arrow.clockwise")
-                        .font(.caption)
+                if #available(macOS 26, *) {
+                    restartButton.buttonStyle(.glass)
+                } else {
+                    restartButton.buttonStyle(.bordered)
                 }
-                .buttonStyle(.borderless)
-                .help("Restart the Dock to refresh all icons")
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+            .padding(.leading, 4)
+            .frame(minHeight: 28)
 
             if apps.pinned.isEmpty && apps.runningOnly.isEmpty {
                 Text("No Dock apps found")
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding()
             } else {
-                ScrollView(.horizontal, showsIndicators: true) {
-                    HStack(spacing: 0) {
-                        ForEach(apps.pinned) { app in
-                            Button {
-                                onSelectApp?(app)
-                            } label: {
-                                DockPreviewIcon(
-                                    app: app,
-                                    refreshTrigger: refreshTrigger,
-                                    hasCustom: customizedPaths.contains(app.id),
-                                    isRunning: dockLayout.runningPaths.contains(app.comparisonPath)
-                                )
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(app.name)
-                            .help(app.name)
-                            .padding(.horizontal, 6)
-                        }
-
-                        if !apps.pinned.isEmpty && !apps.runningOnly.isEmpty {
-                            RoundedRectangle(cornerRadius: 1)
-                                .fill(Color.secondary.opacity(0.3))
-                                .frame(width: 2, height: 48)
-                                .padding(.horizontal, 8)
-                        }
-
-                        ForEach(apps.runningOnly) { app in
-                            Button {
-                                onSelectApp?(app)
-                            } label: {
-                                DockPreviewIcon(
-                                    app: app,
-                                    refreshTrigger: refreshTrigger,
-                                    hasCustom: customizedPaths.contains(app.id),
-                                    isRunning: true
-                                )
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(app.name)
-                            .help(app.name)
-                            .padding(.horizontal, 6)
-                        }
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .modifier(DockGlassModifier())
+                strip(pinned: apps.pinned, runningOnly: apps.runningOnly)
             }
         }
         .padding(.horizontal, 16)
@@ -1033,54 +1114,92 @@ struct DockPreviewBar: View {
 struct DockPreviewIcon: View {
     let app: AppItem
     let refreshTrigger: UUID
-    let hasCustom: Bool
-    var isRunning: Bool = false
+    let isRunning: Bool
+    var metrics: DockStripMetrics = .standard
+    @Environment(\.colorScheme) private var scheme
     @State private var icon: NSImage?
+    @State private var calendarFace: DockImageTone?
+
+    @ViewBuilder
+    private var artwork: some View {
+        if let calendarFace {
+            DockCalendarPreview(size: metrics.iconSize, tone: calendarFace)
+        } else {
+            Image(nsImage: icon ?? NSWorkspace.shared.icon(for: .applicationBundle))
+                .renderingMode(.original)
+                .resizable()
+                .scaledToFit()
+                .opacity(icon == nil ? 0.3 : 1)
+        }
+    }
 
     var body: some View {
-        VStack(spacing: 2) {
-            ZStack(alignment: .bottomTrailing) {
-                Group {
-                    if let icon {
-                        Image(nsImage: icon)
-                            .resizable()
-                            .scaledToFit()
-                    } else {
-                        Image(nsImage: NSWorkspace.shared.icon(for: .applicationBundle))
-                            .resizable()
-                            .scaledToFit()
-                            .opacity(0.3)
-                    }
-                }
-                .frame(width: 48, height: 48)
-
-                if hasCustom {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.green, Color(.windowBackgroundColor))
-                        .offset(x: 2, y: 2)
+        artwork
+            .frame(width: metrics.iconSize, height: metrics.iconSize)
+            .frame(width: metrics.pitch, height: metrics.height)
+            .overlay(alignment: .bottom) {
+                if isRunning {
+                    Circle()
+                        .fill(scheme == .dark ? Color.white.opacity(0.88) : .black.opacity(0.68))
+                        .frame(width: 3 * metrics.scale, height: 3 * metrics.scale)
+                        .padding(.bottom, 4 * metrics.scale)
+                        .accessibilityHidden(true)
                 }
             }
-
-            Text(app.name)
-                .font(.caption2)
-                .lineLimit(1)
-                .frame(width: 56)
-                .multilineTextAlignment(.center)
-
-            Circle()
-                .fill(isRunning ? Color.primary.opacity(0.6) : Color.clear)
-                .frame(width: 4, height: 4)
-        }
-        .contentShape(Rectangle())
-        .task(id: refreshTrigger) {
-            let loaded = await AppIconCache.shared.displayIcon(for: app.url)
-            guard !Task.isCancelled else { return }
-            icon = loaded
-        }
+            .contentShape(Rectangle())
+            .task(id: refreshTrigger) {
+                let loaded = await AppIconCache.shared.displayIcon(for: app.url)
+                guard !Task.isCancelled else { return }
+                icon = loaded
+                let showsDate = DockPreviewPolicy.showsCalendarDate(
+                    path: app.comparisonPath, hasCustomIcon: IconManager.shared.hasCustomIcon(app: app)
+                )
+                calendarFace = showsDate ? loaded.flatMap(DockImageTone.calendarFace) : nil
+            }
     }
 }
 
+/// NSWorkspace supplies a static Calendar icon. Match the date locally,
+/// without loading the system's Dock plug-in into IconChanger.
+private struct DockCalendarPreview: View {
+    let size: CGFloat
+    let tone: DockImageTone
+
+    private var background: LinearGradient {
+        let colors: [Color] = tone == .dark
+            ? [Color(white: 0.14), Color(white: 0.065)]
+            : [.white, Color(white: 0.98)]
+        return LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom)
+    }
+
+    var body: some View {
+        TimelineView(.everyMinute) { context in
+            let label = DockPreviewPolicy.calendarLabel(for: context.date)
+            let side = size * 0.8125
+            RoundedRectangle(cornerRadius: side * 0.225, style: .continuous)
+                .fill(background)
+                .overlay {
+                    RoundedRectangle(cornerRadius: side * 0.225, style: .continuous)
+                        .strokeBorder(.white.opacity(0.14), lineWidth: 0.5)
+                }
+                .shadow(color: .black.opacity(0.18), radius: 1, y: 1)
+                .frame(width: side, height: side)
+                .overlay {
+                    Text(verbatim: label.weekday)
+                        .font(.system(size: side * 0.18, weight: .semibold))
+                        .foregroundStyle(Color(red: 1, green: 0.18, blue: 0.17))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.65)
+                        .frame(width: side * 0.86)
+                        .offset(y: -side * 0.28)
+                    Text(verbatim: label.day)
+                        .font(.system(size: side * 0.54, weight: .medium))
+                        .foregroundStyle(tone == .dark ? Color.white : .black)
+                        .offset(y: side * 0.12)
+                }
+        }
+    }
+}
 
 private struct RestoreProgressView: View {
     let appName: String

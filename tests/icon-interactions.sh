@@ -14,7 +14,8 @@ swiftc \
 
 swiftc \
     "$REPO_ROOT/IconChanger/Utilities/"{AppPaths,AppSettings,DiagnosticsLogger,KeychainHelper,APIKeyManager}.swift \
-    "$REPO_ROOT/IconChanger/Services/"{IconInteractionPolicy,IconImageLoader,SharedTaskPool}.swift \
+    "$REPO_ROOT/IconChanger/Services/"{DesktopWallpaper,IconInteractionPolicy,IconImageLoader,SharedTaskPool}.swift \
+    "$REPO_ROOT/tests/desktop-wallpaper.swift" \
     "$REPO_ROOT/IconChanger/Config/ConfigurationArchive.swift" \
     "$REPO_ROOT/IconChanger/Models/IconRes.swift" \
     "$REPO_ROOT/tests/icon-display-import.swift" \
@@ -36,6 +37,12 @@ grep -Fq \
     "$REPO_ROOT/IconChangerCLI/IconChangerCLI.swift"
 grep -Fq \
     'exportedSettings["automaticallyLoadIcons"] = .bool(true)' \
+    "$REPO_ROOT/IconChangerCLI/IconChangerCLI.swift"
+grep -Fq \
+    '"dockGlassFollowsSystem", "dockGlassIntensity"' \
+    "$REPO_ROOT/IconChangerCLI/IconChangerCLI.swift"
+grep -Fq \
+    'exportedSettings["dockGlassFollowsSystem"] = .bool(true)' \
     "$REPO_ROOT/IconChangerCLI/IconChangerCLI.swift"
 grep -Fq \
     'guard let resolvedKey = IconRemoteRequestPolicy.normalizedAPIKey(' \

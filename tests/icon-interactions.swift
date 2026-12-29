@@ -118,6 +118,7 @@ enum IconInteractionTests {
         assertFalse(DockPreviewPolicy.shouldShow(mode: "never", isDockFilter: true, isFolderFilter: false), "Never must hide the preview even in the Dock filter")
         assertTrue(DockPreviewPolicy.shouldShow(mode: "always", isDockFilter: false, isFolderFilter: false), "Always shows the preview for applications")
         assertFalse(DockPreviewPolicy.shouldShow(mode: "always", isDockFilter: false, isFolderFilter: true), "folder browsing never shows the Dock")
+        checkCalendarPreview()
 
         try! IconWriteVerification.verify(removing: false, hasCustomIcon: true)
         try! IconWriteVerification.verify(removing: true, hasCustomIcon: false)
@@ -154,6 +155,25 @@ enum IconInteractionTests {
         assertFalse(discarded, "committed images must remain available")
 
         print("PASS: automatic remote icon loading is configurable and history reuse is idempotent")
+    }
+
+    private static func checkCalendarPreview() {
+        let systemPath = "/System/Applications/Calendar.app"
+        assertTrue(DockPreviewPolicy.showsCalendarDate(path: systemPath, hasCustomIcon: false), "stock Calendar shows today")
+        assertFalse(DockPreviewPolicy.showsCalendarDate(path: systemPath, hasCustomIcon: true), "a custom Calendar icon wins")
+        assertFalse(DockPreviewPolicy.showsCalendarDate(path: "/Applications/Calendar.app", hasCustomIcon: false),
+                    "do not replace another app with the same name")
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 8 * 3600)!
+        let date = calendar.date(from: DateComponents(year: 2026, month: 12, day: 29, hour: 0, minute: 0))!
+        let locale = Locale(identifier: "zh_TW")
+        let label = DockPreviewPolicy.calendarLabel(for: date, calendar: calendar, locale: locale)
+        assertEqual(label.weekday, "週二", "weekday uses the local calendar and locale")
+        assertEqual(label.day, "29", "show the day without a localized suffix")
+        let previous = DockPreviewPolicy.calendarLabel(for: date.addingTimeInterval(-1), calendar: calendar, locale: locale)
+        assertEqual(previous.day, "28", "the date rolls over at local midnight")
+        assertEqual(previous.weekday, "週一", "both labels change together")
+        print("PASS: local date on the stock Calendar tile preserves custom and unrelated icons")
     }
 
     private static func assertEqual<T: Equatable>(

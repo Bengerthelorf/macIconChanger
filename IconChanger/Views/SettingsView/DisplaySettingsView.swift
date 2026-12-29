@@ -8,10 +8,12 @@ import SwiftUI
 struct DisplaySettingsView: View {
     @AppStorage(IconGridLayout.sizeKey) private var iconGridSize = IconGridLayout.defaultSize
     @AppStorage("showCustomIconBadge") private var showCustomIconBadge = true
-    @AppStorage("dockGlassIntensity") private var dockGlassIntensity: Double = 0.5
+    @AppStorage(DockPreviewPolicy.followsSystemKey) private var followsSystem = true
+    @AppStorage(DockPreviewPolicy.tintKey) private var dockGlassTint = DockPreviewPolicy.defaultTint
     @AppStorage("dockPreviewWallpaper") private var dockPreviewWallpaper = true
     @AppStorage("wallpaperBleed") private var wallpaperBleed: Double = 60
-    @AppStorage("wallpaperBlur") private var wallpaperBlur: Double = 28
+    @AppStorage(DockPreviewPolicy.imageBlurKey) private var imageBlur: Double = 0
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @AppStorage("dockPreviewMode") private var dockPreviewMode: String = "dockOnly"
     @AppStorage("appAppearance") private var appAppearance: String = AppAppearance.system.rawValue
     @StateObject private var languageManager = LanguageManager.shared
@@ -23,14 +25,16 @@ struct DisplaySettingsView: View {
 
     private func preferenceSlider(
         _ title: LocalizedStringKey, icon: String, value: Binding<Double>,
-        range: ClosedRange<Double>, step: Double, percent: Bool = false
+        range: ClosedRange<Double>, step: Double
     ) -> some View {
-        let amount = percent
-            ? value.wrappedValue.formatted(.percent.precision(.fractionLength(0)))
-            : value.wrappedValue.formatted(.number.precision(.fractionLength(0))) + " pt"
+        let boundedValue = Binding(
+            get: { DockPreviewPolicy.bounded(value.wrappedValue, to: range) },
+            set: { value.wrappedValue = $0 }
+        )
+        let amount = boundedValue.wrappedValue.formatted(.number.precision(.fractionLength(0))) + " pt"
         return LabeledContent {
             HStack {
-                Slider(value: value, in: range, step: step)
+                Slider(value: boundedValue, in: range, step: step)
                     .accessibilityLabel(title)
                     .accessibilityValue(Text(verbatim: amount))
                 Text(verbatim: amount)
@@ -40,6 +44,49 @@ struct DisplaySettingsView: View {
             }
         } label: {
             Label(title, systemImage: icon)
+        }
+    }
+
+    private var tintSlider: some View {
+        let value = Binding(
+            get: { DockPreviewPolicy.bounded(dockGlassTint, to: DockPreviewPolicy.tintRange) },
+            set: { dockGlassTint = $0 }
+        )
+        return HStack(spacing: 7) {
+            Image(systemName: "rectangle.on.rectangle")
+                .help("Clear glass")
+                .accessibilityHidden(true)
+            Slider(value: value, in: DockPreviewPolicy.tintRange) { Text("Dock glass tint") }
+                .labelsHidden()
+                .accessibilityValue(Text(verbatim: value.wrappedValue.formatted(.percent.precision(.fractionLength(0)))))
+            Image(systemName: "rectangle.fill.on.rectangle.fill")
+                .help("Tinted glass")
+                .accessibilityHidden(true)
+        }
+        .foregroundStyle(.secondary)
+    }
+
+    private var dockGlassControls: some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(verbatim: "Liquid Glass")
+                Picker("Dock glass appearance", selection: $followsSystem) {
+                    Text("Follow System").tag(true)
+                    Text("Custom").tag(false)
+                }
+                .labelsHidden()
+                .pickerStyle(.radioGroup)
+                .disabled(reduceTransparency)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            VStack(spacing: 8) {
+                DockSettingsPreview(showWallpaper: dockPreviewWallpaper)
+                if !followsSystem && !reduceTransparency {
+                    tintSlider
+                }
+            }
+            .frame(width: 268)
         }
     }
 
@@ -83,12 +130,9 @@ struct DisplaySettingsView: View {
                 Toggle(isOn: $showCustomIconBadge) {
                     Label(NSLocalizedString("Show Custom Icon Badge", comment: "Display setting"), systemImage: "checkmark.circle.fill")
                 }
+                .help("Show a green checkmark badge on apps with custom icons in the sidebar.")
             } header: {
                 Label(NSLocalizedString("Appearance", comment: "Settings section"), systemImage: "paintbrush")
-            } footer: {
-                SettingsFooter {
-                    Text(NSLocalizedString("Show a green checkmark badge on apps with custom icons in the sidebar.", comment: "Display setting description"))
-                }
             }
 
             // MARK: - Dock Preview
@@ -106,20 +150,27 @@ struct DisplaySettingsView: View {
                         Label(NSLocalizedString("Show Wallpaper Background", comment: "Display setting"), systemImage: "photo")
                     }
 
-                    if dockPreviewWallpaper {
-                        preferenceSlider("Wallpaper Spread", icon: "arrow.up.left.and.arrow.down.right",
-                                         value: $wallpaperBleed, range: 50...120, step: 5)
-                        preferenceSlider("Wallpaper Blur", icon: "aqi.medium",
-                                         value: $wallpaperBlur, range: 28...40, step: 2)
+                    if #available(macOS 26, *) {
+                        dockGlassControls
+                    } else {
+                        DockSettingsPreview(showWallpaper: dockPreviewWallpaper)
                     }
 
-                    if #available(macOS 26, *) {
-                        preferenceSlider("Dock Glass Intensity", icon: "cube.transparent",
-                                         value: $dockGlassIntensity, range: 0...1, step: 0.1, percent: true)
+                    if dockPreviewWallpaper {
+                        preferenceSlider("Wallpaper Blur", icon: "aqi.medium",
+                                         value: $imageBlur, range: DockPreviewPolicy.imageBlurRange, step: 1)
+                        preferenceSlider("Wallpaper Fade Length", icon: "arrow.down.to.line",
+                                         value: $wallpaperBleed, range: DockPreviewPolicy.fadeRange, step: 5)
                     }
                 }
             } header: {
                 Label(NSLocalizedString("Dock Preview", comment: "Settings section"), systemImage: "dock.rectangle")
+            } footer: {
+                if #available(macOS 26, *), dockPreviewMode != "never", reduceTransparency {
+                    SettingsFooter {
+                        Text("Reduce Transparency is enabled in macOS Accessibility settings.")
+                    }
+                }
             }
 
             // MARK: - Language
@@ -152,5 +203,44 @@ struct DisplaySettingsView: View {
                 dismissButton: .default(Text("OK"))
             )
         }
+    }
+}
+
+/// The Settings window can cover the main Dock. Keep the same artwork and
+/// materials next to the sliders, without a second interactive Dock.
+private struct DockSettingsPreview: View {
+    let showWallpaper: Bool
+    @ObservedObject private var manager = IconManager.shared
+    @State private var layout = DockLayout()
+    @State private var wallpaper: DockImageTone?
+
+    var body: some View {
+        let metrics = DockStripMetrics.settings
+        let apps = layout.resolvedApps(in: manager.apps)
+        let items = (apps.pinned + apps.runningOnly).prefix(5)
+        ZStack(alignment: .top) {
+            if showWallpaper {
+                DockPreviewWallpaper(barHeight: 68, metrics: metrics, fadeScale: 0.18)
+            }
+            HStack(spacing: 0) {
+                if items.isEmpty {
+                    Image(systemName: "dock.rectangle").font(.largeTitle)
+                        .frame(height: metrics.height)
+                }
+                ForEach(items) { app in
+                    DockPreviewIcon(app: app, refreshTrigger: manager.iconRefreshTrigger,
+                                    isRunning: layout.indicatesRunning(app), metrics: metrics)
+                }
+            }
+            .padding(.horizontal, metrics.inset)
+            .modifier(DockGlassModifier(wallpaper: wallpaper, metrics: metrics))
+            .padding(.top, 9)
+        }
+        .frame(maxWidth: .infinity, minHeight: showWallpaper ? 96 : 68, alignment: .top)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+        .onPreferenceChange(DockWallpaperToneKey.self) { wallpaper = $0 }
+        .onAppear { layout = DockLayout.load() }
     }
 }
