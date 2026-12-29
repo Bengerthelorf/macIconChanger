@@ -38,6 +38,7 @@ final class SetupMonitor: ObservableObject {
             case "outdated": reviewHealth = .outdatedHelperFiles
             case "cleanup": reviewHealth = .needsLegacyPermissionCleanup
             case "management": reviewHealth = .needsAppManagementPermission
+            case "managementDenied": reviewHealth = .appManagementDenied
             case "error": reviewHealth = .error(HelperInstallationError.failed.localizedDescription)
             default: reviewHealth = .ready
             }
@@ -52,6 +53,8 @@ final class SetupMonitor: ObservableObject {
         }
 #endif
         if let completion { completions.append(completion) }
+        // The first window and the app delegate can start the same launch check.
+        if source == .startup && isChecking { return }
         guard checkQueue.request() else { return }
         isChecking = true
         checkGeneration += 1
@@ -94,28 +97,21 @@ final class SetupMonitor: ObservableObject {
             ]
 
             switch setupStatus {
-            case .completed:
-                let appManagementStatus = iconManager.appManagementStatus()
-                details["app_management_status"] =
-                    Self.appManagementStatusName(appManagementStatus)
-                switch appManagementStatus {
-                case .authorized, .unknown:
-                    result = .ready
-                case .denied, .notDetermined:
-                    result = .needsAppManagementPermission
-                }
             case .helperFilesMissing(let missingFiles):
                 result = .missingHelperFiles(missingFiles)
             case .helperFilesOutdated:
                 result = .outdatedHelperFiles
-            case .sudoersPermissionMissing:
+            case .completed, .sudoersPermissionMissing:
                 let appManagementStatus = iconManager.appManagementStatus()
                 details["app_management_status"] =
                     Self.appManagementStatusName(appManagementStatus)
                 switch appManagementStatus {
                 case .authorized, .unknown:
-                    result = .manualMode
-                case .denied, .notDetermined:
+                    if case .completed = setupStatus { result = .ready }
+                    else { result = .manualMode }
+                case .denied:
+                    result = .appManagementDenied
+                case .notDetermined:
                     result = .needsAppManagementPermission
                 }
             case .legacySudoersPermissionPresent:

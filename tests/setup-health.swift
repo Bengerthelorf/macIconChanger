@@ -36,6 +36,9 @@ enum SetupHealthTests {
 
         assertTrue(SetupHealth.manualMode.allowsIconBrowsing, "manual mode must retain the same browsing view")
         assertFalse(SetupHealth.needsAppManagementPermission.allowsIconBrowsing, "missing app management permission blocks changes")
+        assertFalse(SetupHealth.appManagementDenied.backgroundAutomationAvailable, "denied management must pause automation")
+        assertTrue(SetupHealth.appManagementDenied.needsAttention, "a refusal should direct the user to System Settings")
+        assertFalse(SetupHealth.appManagementDenied == .needsAppManagementPermission, "denied and not determined need different actions")
         assertEqual(SetupHealth.ready.permissionStatusTitle, NSLocalizedString("Ready", comment: ""))
         assertEqual(SetupHealth.checking.permissionStatusTitle, NSLocalizedString("Checking…", comment: ""))
         assertFalse(SetupHealth.missingHelperFiles(["helper.sh"]).permissionStatusTitle == SetupHealth.ready.permissionStatusTitle, "missing helpers must never be displayed as ready")

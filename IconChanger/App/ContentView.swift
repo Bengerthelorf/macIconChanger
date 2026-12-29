@@ -20,6 +20,8 @@ struct ContentView: View {
     @State private var showFileIcons = false
     @State private var isInstallingHelper = false
     @State private var helperInstallError: String?
+    @State private var requestingAppManagement = false
+    @State private var returningFromPrivacySettings = false
 
     var body: some View {
         Group {
@@ -81,20 +83,26 @@ struct ContentView: View {
                     }
                 }
 
-            case .needsAppManagementPermission:
+            case .needsAppManagementPermission, .appManagementDenied:
                 setupPage("App Management Permission", symbol: "lock.shield") {
-                    Text("IconChanger needs App Management permission to modify app icons.\nPlease enable it in System Settings, then come back and click the button below.")
+                    Text("IconChanger needs App Management to change app icons. macOS may ask again after an update if the app’s signing identity changes.")
                 } actions: {
-                    Button {
-                        iconManager.requestAppManagementPermission { granted in
-                            if granted { checkFullSetup() }
+                    if setupMonitor.health == .needsAppManagementPermission {
+                        Button {
+                            requestingAppManagement = true
+                            iconManager.requestAppManagementPermission { _ in
+                                requestingAppManagement = false
+                                checkFullSetup()
+                            }
+                        } label: {
+                            Label("Request Permission", systemImage: "lock.open.fill")
                         }
-                    } label: {
-                        Label("Request Permission", systemImage: "lock.open.fill")
+                        .buttonStyle(.borderedProminent)
+                        .disabled(requestingAppManagement)
                     }
-                    .buttonStyle(.borderedProminent)
 
                     Button {
+                        returningFromPrivacySettings = true
                         NSWorkspace.shared.openLocationService(for: .appManagement)
                     } label: {
                         Label("Open System Settings", systemImage: "gear")
@@ -103,7 +111,7 @@ struct ContentView: View {
                     Button {
                         checkFullSetup()
                     } label: {
-                        Label("I've Enabled It", systemImage: "checkmark.circle")
+                        Label("Check Again", systemImage: "checkmark.circle")
                     }
                 }
 
@@ -129,6 +137,13 @@ struct ContentView: View {
         }
         .onChange(of: setupMonitor.health) { health in
             presentManualModeAlertIfNeeded(health)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            guard returningFromPrivacySettings else { return }
+            returningFromPrivacySettings = false
+            if setupMonitor.health == .needsAppManagementPermission || setupMonitor.health == .appManagementDenied {
+                checkFullSetup()
+            }
         }
         .onChange(of: folderPermission.hasPermission) { _ in
              checkFullSetup()
