@@ -7,49 +7,44 @@ import Foundation
 import Security
 
 enum KeychainHelper {
-    private static let service = "com.zhuhaoyu.IconChanger"
-
-    static func save(key: String, value: String) {
-        guard !UIReviewMode.isEnabled else { return }
-        guard let data = value.data(using: .utf8) else { return }
-
-        let query: [String: Any] = [
+    private static func item(_ account: String) -> [String: Any] {
+        [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: key
+            kSecAttrService as String: "com.zhuhaoyu.IconChanger",
+            kSecAttrAccount as String: account
         ]
-
-        SecItemDelete(query as CFDictionary)
-
-        var add = query
-        add[kSecValueData as String] = data
-        SecItemAdd(add as CFDictionary, nil)
     }
 
-    static func load(key: String) -> String? {
+    static func read(account: String) throws -> Data? {
         guard !UIReviewMode.isEnabled else { return nil }
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: key,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne
-        ]
-
+        var query = item(account)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: AnyObject?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
-
-        guard status == errSecSuccess, let data = result as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+        // Denied, cancelled or locked is NOT equivalent to an empty Keychain.
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = result as? Data else {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
+        }
+        return data
     }
 
-    static func delete(key: String) {
+    static func write(account: String, data: Data, creating: Bool) throws {
         guard !UIReviewMode.isEnabled else { return }
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: key
-        ]
-        SecItemDelete(query as CFDictionary)
+        var query = item(account)
+        let status: OSStatus
+        if creating {
+            query[kSecValueData as String] = data
+            query[kSecAttrLabel as String] = "IconChanger — macOSicons.com API Keys"
+            status = SecItemAdd(query as CFDictionary, nil)
+        } else {
+            // Preserve the ACL, including the user's Always Allow decision.
+            let update = [kSecValueData as String: data]
+            status = SecItemUpdate(query as CFDictionary, update as CFDictionary)
+        }
+        guard status == errSecSuccess else {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
+        }
     }
 }

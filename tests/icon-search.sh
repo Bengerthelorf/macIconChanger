@@ -12,6 +12,8 @@ swiftc -swift-version 5 \
     "$REPO_ROOT/IconChanger/Services/IconSearchCoordinator.swift" \
     "$REPO_ROOT/IconChanger/Services/IconInteractionPolicy.swift" \
     "$REPO_ROOT/IconChanger/Utilities/APIKeyManager.swift" \
+    "$REPO_ROOT/IconChanger/Utilities/AppSettings.swift" \
+    "$REPO_ROOT/IconChanger/Config/ConfigurationArchive.swift" \
     "$REPO_ROOT/IconChanger/Utilities/DiagnosticsLogger.swift" \
     "$REPO_ROOT/IconChanger/Models/IconRes.swift" \
     "$REPO_ROOT/IconChanger/Models/IconStyle.swift" \

@@ -40,6 +40,7 @@ struct DeveloperSettingsView: View {
 
     @State private var extraAPIKeys: [DeveloperAPIKey] = []
     @State private var newAPIKey = ""
+    @State private var keychainError: String?
     @State private var keyTestResults: [UUID: (success: Bool, message: String)] = [:]
     @State private var keyTests: [UUID: Task<Void, Never>] = [:]
     @State private var showDisableConfirmation = false
@@ -137,6 +138,10 @@ struct DeveloperSettingsView: View {
             }
 
             Section {
+                if let keychainError {
+                    Text(keychainError).foregroundStyle(.secondary)
+                    Button("Retry") { loadExtraKeys(retry: true) }
+                }
                 ForEach($extraAPIKeys) { $key in
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
@@ -198,6 +203,7 @@ struct DeveloperSettingsView: View {
                     .accessibilityLabel("Add API Key...")
                     .disabled(IconRemoteRequestPolicy.normalizedAPIKey(newAPIKey) == nil)
                 }
+                .disabled(keychainError != nil)
             } header: {
                 Label("Additional API Keys", systemImage: "key.horizontal")
             } footer: {
@@ -227,10 +233,11 @@ struct DeveloperSettingsView: View {
         }
         .formStyle(.grouped)
         .onAppear {
-            extraAPIKeys = APIKeyManager.loadExtraKeys().map {
-                DeveloperAPIKey(value: $0)
-            }
+            loadExtraKeys()
             refreshDiagnosticsFileSize()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: ConfigManager.didImportNotification)) { _ in
+            loadExtraKeys()
         }
         .onDisappear {
             keyTests.values.forEach { $0.cancel() }
@@ -246,11 +253,25 @@ struct DeveloperSettingsView: View {
         guard let trimmed = IconRemoteRequestPolicy.normalizedAPIKey(newAPIKey) else { return }
         extraAPIKeys.append(DeveloperAPIKey(value: trimmed))
         syncExtraKeys()
-        newAPIKey = ""
+        if keychainError == nil { newAPIKey = "" }
+    }
+
+    private func loadExtraKeys(retry: Bool = false) {
+        do {
+            extraAPIKeys = try APIKeyManager.shared.load(retry: retry).additional.map { DeveloperAPIKey(value: $0) }
+            keychainError = nil
+        } catch {
+            extraAPIKeys = []
+            keychainError = error.localizedDescription
+        }
     }
 
     private func syncExtraKeys() {
-        APIKeyManager.saveExtraKeys(extraAPIKeys.map(\.value))
+        do { try APIKeyManager.shared.update(additional: extraAPIKeys.map(\.value)) }
+        catch {
+            extraAPIKeys = []
+            keychainError = error.localizedDescription
+        }
     }
 
     private func cancelTest(for id: UUID) {

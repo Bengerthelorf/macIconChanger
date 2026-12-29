@@ -24,10 +24,25 @@ class APIUsageTracker {
     private let resetDateKey = "com.iconchanger.apiQueryResetDate"
     private let lock = NSLock()
 
+    private let keyManager: APIKeyManager
+
+    init(keyManager: APIKeyManager = .shared) {
+        self.keyManager = keyManager
+    }
+
+    func primaryKeyForTesting() throws -> String {
+        try keyManager.load().primary
+    }
+
+    private var selectedKey: String? {
+        guard let keys = try? keyManager.load().enabled(), !keys.isEmpty else { return nil }
+        return keys[APIKeyManager.selectedIndex % keys.count]
+    }
+
     var currentCount: Int {
+        let currentKey = selectedKey
         lock.lock()
         defer { lock.unlock() }
-        let currentKey = IconRemoteRequestPolicy.normalizedAPIKey(APIKeyManager.pickKey())
         let counts = currentCounts(selectedKey: currentKey)
         return currentKey.map { counts[Self.identity($0), default: 0] } ?? 0
     }
@@ -41,50 +56,44 @@ class APIUsageTracker {
         max(0, monthlyLimit - currentCount)
     }
 
-    /// Reserves quota for the key used by this HTTP request.
-    func authorizeRequest(explicitKey: String?, excluding exhaustedKeys: Set<String> = []) throws -> String {
+    /// Prompt outside the quota lock. Explicit connection tests never retrieve
+    /// another credential and never rotate to a different key.
+    func authorizeRequest(explicitKey: String?, excluding exhausted: Set<String> = []) throws -> String {
+        let keys: [String]
+        let explicit = explicitKey != nil
+        if let explicitKey {
+            keys = [explicitKey].compactMap(IconRemoteRequestPolicy.normalizedAPIKey)
+        } else {
+            do { keys = try keyManager.load().enabled() }
+            catch { throw APIError.keychainUnavailable }
+        }
+        try Task.checkCancellation()
+        guard !keys.isEmpty else { throw APIError.apiKeyMissing }
         lock.lock()
         defer { lock.unlock() }
-
-        let selectedKey = IconRemoteRequestPolicy.normalizedAPIKey(APIKeyManager.pickKey())
-        let keys: [String]
-        if let explicitKey {
-            guard let key = IconRemoteRequestPolicy.normalizedAPIKey(explicitKey) else {
-                throw APIError.apiKeyMissing
-            }
-            keys = [key]
-        } else {
-            let configured = APIKeyManager.allKeys.compactMap(IconRemoteRequestPolicy.normalizedAPIKey)
-            guard !configured.isEmpty else { throw APIError.apiKeyMissing }
-            let start = configured.firstIndex(where: { $0 == selectedKey }) ?? 0
-            keys = Array(configured[start...]) + Array(configured[..<start])
-        }
-
+        let start = explicit ? 0 : APIKeyManager.selectedIndex % keys.count
         let limit = monthlyLimit
-        var counts = currentCounts(selectedKey: selectedKey)
-        let candidates = keys.filter { !exhaustedKeys.contains($0) }
-        guard let key = candidates.first(where: { counts[Self.identity($0), default: 0] < limit }) else {
-            let used = candidates.first.map { counts[Self.identity($0), default: 0] } ?? limit
-            throw APIError.rateLimitExceeded(used: used, limit: limit)
+        var counts = currentCounts(selectedKey: explicit ? nil : keys[start])
+        for offset in keys.indices {
+            let index = (start + offset) % keys.count
+            let key = keys[index]
+            guard !exhausted.contains(key) else { continue }
+            let id = Self.identity(key)
+            guard counts[id, default: 0] < limit else { continue }
+            counts[id, default: 0] += 1
+            UserDefaults.standard.set(counts, forKey: countsKey)
+            if !explicit && index != start { APIKeyManager.selectedIndex = index }
+            return key
         }
-
-        counts[Self.identity(key), default: 0] += 1
-        UserDefaults.standard.set(counts, forKey: countsKey)
-        if explicitKey == nil && key != selectedKey {
-            for _ in keys {
-                APIKeyManager.rotateToNextKey()
-                if IconRemoteRequestPolicy.normalizedAPIKey(APIKeyManager.pickKey()) == key { break }
-            }
-        }
-        return key
+        throw APIError.rateLimitExceeded(used: counts[Self.identity(keys[start]), default: limit], limit: limit)
     }
 
     func resetCount() {
+        let current = selectedKey
         lock.lock()
         defer { lock.unlock() }
-        let selectedKey = IconRemoteRequestPolicy.normalizedAPIKey(APIKeyManager.pickKey())
-        var counts = currentCounts(selectedKey: selectedKey)
-        if let selectedKey { counts.removeValue(forKey: Self.identity(selectedKey)) }
+        var counts = currentCounts(selectedKey: current)
+        if let current { counts.removeValue(forKey: Self.identity(current)) }
         UserDefaults.standard.set(counts, forKey: countsKey)
     }
 
@@ -120,6 +129,7 @@ class MyQueryRequestController {
     private static let backupSearchLimit = 50
 
     private let session: URLSession
+    private let usage: APIUsageTracker
     private let logger: Logger
     private let dedup = SharedTaskPool<RequestKey, IconSearchResult>()
 
@@ -127,7 +137,8 @@ class MyQueryRequestController {
         UserDefaults.standard.integer(forKey: "apiRetryCount")
     }
 
-    init(session: URLSession? = nil) {
+    init(session: URLSession? = nil, usage: APIUsageTracker = .shared) {
+        self.usage = usage
         self.session = session ?? MyQueryRequestController.makeSession()
         self.logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "IconChanger", category: "Network")
     }
@@ -205,6 +216,8 @@ class MyQueryRequestController {
             details["limit"] = String(limit)
         case .requestTimeout:
             details["error_kind"] = "request_timeout"
+        case .keychainUnavailable:
+            details["error_kind"] = "keychain_unavailable"
         case .apiKeyMissing:
             details["error_kind"] = "api_key_missing"
         case .httpError(let statusCode, _):
@@ -330,9 +343,9 @@ class MyQueryRequestController {
             try Task.checkCancellation()
             let key: String
             do {
-                key = try APIUsageTracker.shared.authorizeRequest(explicitKey: apiKey, excluding: exhaustedKeys)
-            } catch {
-                if let lastRateError { throw lastRateError }
+                key = try usage.authorizeRequest(explicitKey: apiKey, excluding: exhaustedKeys)
+            } catch let error as APIError {
+                if case .rateLimitExceeded = error, let lastRateError { throw lastRateError }
                 throw error
             }
 
@@ -408,7 +421,7 @@ class MyQueryRequestController {
             request.httpMethod = "POST"
 
             guard let resolvedKey = IconRemoteRequestPolicy.normalizedAPIKey(
-                apiKey ?? KeychainHelper.load(key: "apiKey") ?? ""
+                try apiKey ?? usage.primaryKeyForTesting()
             ) else {
                 throw NSError(domain: "IconChanger", code: 1002, userInfo: [NSLocalizedDescriptionKey: "API key not provided"])
             }
@@ -427,7 +440,7 @@ class MyQueryRequestController {
             let jsonData = try JSONSerialization.data(withJSONObject: bodyObject, options: [])
             request.httpBody = jsonData
 
-            let key = try APIUsageTracker.shared.authorizeRequest(explicitKey: resolvedKey)
+            let key = try usage.authorizeRequest(explicitKey: resolvedKey)
             let (data, httpResponse) = try await readResponse(request, apiKey: key)
 
             if httpResponse.statusCode != 200 {

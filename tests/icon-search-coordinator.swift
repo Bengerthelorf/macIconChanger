@@ -32,7 +32,7 @@ enum SearchCoordinatorTests {
             return IconSearchResult(icons: [hit])
         }
         precondition(calls == ["wechat"], "Basic search should stop once it has usable results")
-        for problem in [APIError.apiKeyMissing, .rateLimitExceeded(used: 5, limit: 5),
+        for problem in [APIError.apiKeyMissing, .keychainUnavailable, .rateLimitExceeded(used: 5, limit: 5),
                         .httpError(statusCode: 401, message: ""), .httpError(statusCode: 403, message: ""),
                         .httpError(statusCode: 429, message: "")] {
             calls = []

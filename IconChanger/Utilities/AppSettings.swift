@@ -25,8 +25,11 @@ final class AppSettings: ObservableObject {
     static let shared = AppSettings()
     private let defaults: UserDefaults
 
-    init(defaults: UserDefaults = .standard) {
+    private let keyManager: APIKeyManager
+
+    init(defaults: UserDefaults = .standard, keyManager: APIKeyManager = .shared) {
         self.defaults = defaults
+        self.keyManager = keyManager
     }
     private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "IconChanger", category: "Settings")
 
@@ -114,10 +117,8 @@ final class AppSettings: ObservableObject {
 
     // MARK: - Read / Write
 
-    func value(for def: SettingDef) -> Any {
-        if def.flags.contains(.secured) {
-            return KeychainHelper.load(key: def.key) ?? defaultString(def)
-        }
+    private func value(for def: SettingDef) -> Any {
+        precondition(!def.flags.contains(.secured))
         switch def.type {
         case .bool(let d):   return defaults.object(forKey: def.key) as? Bool ?? d
         case .int(let d):    return defaults.object(forKey: def.key) as? Int ?? d
@@ -126,27 +127,28 @@ final class AppSettings: ObservableObject {
         }
     }
 
-    func setValue(_ value: Any, for def: SettingDef) {
-        if def.flags.contains(.secured) {
-            KeychainHelper.save(key: def.key, value: value as? String ?? "")
-        } else {
-            defaults.set(value, forKey: def.key)
-        }
-        objectWillChange.send()
-    }
-
     // MARK: - Export / Import
 
     func exportSettings(
         tier2Enabled: Bool = false,
         includeSensitive: Bool = false
-    ) -> [String: ConfigurationValue] {
+    ) throws -> [String: ConfigurationValue] {
         var result: [String: ConfigurationValue] = [:]
+        // Both sensitive fields must describe the same snapshot, even if the
+        // user edits a key while an encrypted export is being prepared.
+        let credentials = includeSensitive ? try keyManager.load() : nil
         for def in Self.definitions {
             guard def.flags.contains(.exported) else { continue }
             if def.flags.contains(.tier2) && !tier2Enabled { continue }
             if def.flags.contains(.secured) && !includeSensitive { continue }
-            if let value = ConfigurationValue(value: value(for: def)) {
+            if def.flags.contains(.secured) {
+                guard let keys = credentials else { continue }
+                if def.key == "apiKey" { result[def.key] = .string(keys.primary) }
+                if def.key == "t2k" {
+                    let data = try JSONEncoder().encode(keys.additional)
+                    result[def.key] = .string(String(decoding: data, as: UTF8.self))
+                }
+            } else if let value = ConfigurationValue(value: value(for: def)) {
                 result[def.key] = value
             }
         }
@@ -156,14 +158,28 @@ final class AppSettings: ObservableObject {
     func importSettings(
         _ dict: [String: ConfigurationValue],
         includeSensitive: Bool = false
-    ) -> Int {
+    ) throws -> Int {
         var imported = 0
+        // Commit both encrypted archive fields in one update. Missing fields
+        // (for example a backup made with Developer Mode off) are preserved.
+        if includeSensitive {
+            var primary: String?
+            var additional: [String]?
+            if case .string(let value) = dict["apiKey"] { primary = value }
+            if case .string(let value) = dict["t2k"] ?? dict["apiExtraKeys"] {
+                additional = try APIKeys.decodeAdditional(Data(value.utf8))
+            }
+            if primary != nil || additional != nil {
+                try keyManager.update(primary: primary, additional: additional)
+                imported += (primary == nil ? 0 : 1) + (additional == nil ? 0 : 1)
+            }
+        }
         for def in Self.definitions {
             guard def.flags.contains(.exported) else { continue }
-            if def.flags.contains(.secured) && !includeSensitive { continue }
+            guard !def.flags.contains(.secured) else { continue }
             guard let val = dict[def.key] else { continue }
             guard let value = importedValue(val, for: def) else { continue }
-            setValue(value, for: def)
+            defaults.set(value, forKey: def.key)
             imported += 1
         }
         objectWillChange.send()

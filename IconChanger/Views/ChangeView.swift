@@ -499,7 +499,9 @@ struct ChangeView: View {
             do {
                 if event.isAutomatic { try await Task.sleep(nanoseconds: 250_000_000) }
                 try Task.checkCancellation()
-                let results = try await iconManager.getIcons(setPath, style: style, forceRefresh: forceRefresh)
+                let results = try await iconManager.getIcons(
+                    setPath, style: style, forceRefresh: forceRefresh, retryAccess: !event.isAutomatic
+                )
                 guard !Task.isCancelled, currentLoadToken == token else { return }
                 remoteIcons = results
                 hasRequestedIcons = true

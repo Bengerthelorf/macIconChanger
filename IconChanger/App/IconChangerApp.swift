@@ -33,7 +33,6 @@ struct IconChangerApp: App {
 
         updaterController = SPUStandardUpdaterController(startingUpdater: !UIReviewMode.isEnabled, updaterDelegate: updaterDelegate, userDriverDelegate: nil)
         APIKeyManager.migrateIfNeeded()
-        migrateAPIKeyToKeychain()
         setupDefaultAliasNames()
     }
 
@@ -145,13 +144,5 @@ struct IconChangerApp: App {
             SettingsView(updater: updaterController.updater)
         }
         .windowResizability(.contentSize)
-    }
-
-    private func migrateAPIKeyToKeychain() {
-        let defaults = UserDefaults.standard
-        if let key = defaults.string(forKey: "apiKey"), !key.isEmpty {
-            KeychainHelper.save(key: "apiKey", value: key)
-            defaults.removeObject(forKey: "apiKey")
-        }
     }
 }

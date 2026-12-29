@@ -1186,7 +1186,7 @@ class IconManager: ObservableObject {
         return (processed, skipped, failures)
     }
 
-    func getIcons(_ app: AppItem, style: IconStyle = .all, forceRefresh: Bool = false) async throws -> [IconRes] {
+    func getIcons(_ app: AppItem, style: IconStyle = .all, forceRefresh: Bool = false, retryAccess: Bool = false) async throws -> [IconRes] {
         if UIReviewMode.isEnabled {
             switch ProcessInfo.processInfo.environment["ICONCHANGER_UI_REVIEW_SEARCH"] {
             case "empty": return []
@@ -1215,6 +1215,8 @@ class IconManager: ObservableObject {
             return cachedIcons
         }
 
+        try Task.checkCancellation()
+        if retryAccess { _ = try APIKeyManager.shared.load(retry: true) }
         let result = try await IconSearchCoordinator.fetch(queries: queries, extendedSearch: extendedSearch) { query in
             try await MyQueryRequestController.shared.sendRequest(query, style: style)
         }

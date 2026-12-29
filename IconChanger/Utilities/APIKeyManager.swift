@@ -5,70 +5,141 @@
 
 import Foundation
 
-enum APIKeyManager {
-    private static let extraKeysKey = "t2k"
-    private static let keyIndexKey = "t2ki"
+/// The primary and additional macOSicons credentials have one Keychain ACL.
+/// The archive still exposes the two legacy fields, only for encrypted backups.
+struct APIKeys: Codable, Equatable, Sendable {
+    var primary = ""
+    var additional: [String] = []
 
-    static var primaryKey: String {
-        KeychainHelper.load(key: "apiKey") ?? ""
+    func enabled(in defaults: UserDefaults = .standard) -> [String] {
+        let candidates = [primary] + (defaults.bool(forKey: "t2e") ? additional : [])
+        return candidates.compactMap(IconRemoteRequestPolicy.normalizedAPIKey)
     }
 
-    static var allKeys: [String] {
-        var keys: [String] = []
-        let primary = primaryKey
-        if !primary.isEmpty { keys.append(primary) }
-        if UserDefaults.standard.bool(forKey: "t2e") {
-            keys.append(contentsOf: loadExtraKeys().filter { !$0.isEmpty })
+    static func decodeAdditional(_ data: Data) throws -> [String] {
+        guard !data.isEmpty else { return [] }
+        return try JSONDecoder().decode([String].self, from: data)
+    }
+}
+
+final class APIKeyManager: @unchecked Sendable {
+    static let shared = APIKeyManager()
+    private static let account = "macOSicons.keys.v1"
+    private static let migrated = "macOSicons.keys.v1.migrated"
+    private let defaults: UserDefaults
+    private let lock = NSLock()
+    // All access, including the initial user prompt and read-modify-write, is
+    // serialized. No credential is cached in preferences or a disk file.
+    private var cached: APIKeys?
+    private var exists = false
+    private var loadError: AccessError?
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    enum AccessError: LocalizedError {
+        case unavailable, saveFailed
+
+        var errorDescription: String? {
+            switch self {
+            case .unavailable:
+                return NSLocalizedString("Couldn’t read the macOSicons API key from Keychain. Retry to allow access.", comment: "Keychain unavailable")
+            case .saveFailed:
+                return NSLocalizedString("Couldn’t save the API keys to Keychain. Your previous keys are unchanged.", comment: "Keychain write failed")
+            }
         }
-        return keys
     }
 
-    static func pickKey() -> String {
-        let keys = allKeys
-        guard !keys.isEmpty else { return "" }
-        if keys.count == 1 { return keys[0] }
-        let index = UserDefaults.standard.integer(forKey: keyIndexKey) % keys.count
-        return keys[index]
+    static var selectedIndex: Int {
+        get { max(0, UserDefaults.standard.integer(forKey: "t2ki")) }
+        set { UserDefaults.standard.set(newValue, forKey: "t2ki") }
     }
 
-    static func rotateToNextKey() {
-        let keys = allKeys
-        guard keys.count > 1 else { return }
-        let current = UserDefaults.standard.integer(forKey: keyIndexKey)
-        UserDefaults.standard.set((current + 1) % keys.count, forKey: keyIndexKey)
+    func load(retry: Bool = false) throws -> APIKeys {
+        lock.lock()
+        defer { lock.unlock() }
+        if retry { loadError = nil }
+        return try loadLocked()
     }
 
-    static func loadExtraKeys() -> [String] {
-        guard let json = KeychainHelper.load(key: extraKeysKey),
-              let data = json.data(using: .utf8),
-              let array = try? JSONDecoder().decode([String].self, from: data) else {
-            return []
+    func update(primary: String? = nil, additional: [String]? = nil) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        var keys = try loadLocked()
+        if let primary { keys.primary = primary }
+        if let additional { keys.additional = additional }
+        if keys != cached { try saveLocked(keys) }
+    }
+
+    private func loadLocked() throws -> APIKeys {
+        if let cached { return cached }
+        if let loadError { throw loadError }
+        do {
+            if let data = try KeychainHelper.read(account: Self.account) {
+                let keys = try JSONDecoder().decode(APIKeys.self, from: data)
+                exists = true
+                cached = keys
+                if !defaults.bool(forKey: Self.migrated) { defaults.set(true, forKey: Self.migrated) }
+                return keys
+            }
+            // Don't resurrect obsolete credentials after the user has removed
+            // the consolidated item in Keychain Access.
+            if defaults.bool(forKey: Self.migrated) {
+                cached = APIKeys()
+                return APIKeys()
+            }
+
+            // Migration is all-or-nothing. A refusal on either old account must
+            // not produce an incomplete bundle or overwrite any existing item.
+            let primaryData = try KeychainHelper.read(account: "apiKey")
+            let extraData = try KeychainHelper.read(account: "t2k") ?? KeychainHelper.read(account: "apiExtraKeys")
+            let legacy = defaults.string(forKey: "apiKey")
+            var keys = APIKeys()
+            if let primaryData {
+                guard let value = String(data: primaryData, encoding: .utf8) else { throw AccessError.unavailable }
+                keys.primary = value
+            } else if let legacy {
+                keys.primary = legacy
+            }
+            if let extraData { keys.additional = try APIKeys.decodeAdditional(extraData) }
+            if primaryData != nil || extraData != nil || legacy != nil {
+                try saveLocked(keys)
+                if legacy == keys.primary { defaults.removeObject(forKey: "apiKey") }
+            } else {
+                cached = keys
+            }
+            return keys
+        } catch {
+            let problem = error as? AccessError ?? AccessError.unavailable
+            loadError = problem
+            throw problem
         }
-        return array
     }
 
-    static func saveExtraKeys(_ keys: [String]) {
-        guard let data = try? JSONEncoder().encode(keys),
-              let json = String(data: data, encoding: .utf8) else { return }
-        KeychainHelper.save(key: extraKeysKey, value: json)
+    private func saveLocked(_ keys: APIKeys) throws {
+        do {
+            let data = try JSONEncoder().encode(keys)
+            try KeychainHelper.write(account: Self.account, data: data, creating: !exists)
+        } catch {
+            throw AccessError.saveFailed
+        }
+        if !exists { defaults.set(true, forKey: Self.migrated) }
+        exists = true
+        cached = keys
     }
 
-    /// Migrate legacy key names to current ones
+    /// Launch only migrates non-sensitive preferences. Defer Keychain access
+    /// until an uncached search or a feature that actually uses the keys.
     static func migrateIfNeeded() {
         let defaults = UserDefaults.standard
-
         if defaults.object(forKey: "developerOptionsEnabled") != nil {
             defaults.set(defaults.bool(forKey: "developerOptionsEnabled"), forKey: "t2e")
             defaults.removeObject(forKey: "developerOptionsEnabled")
         }
-
         if defaults.object(forKey: "com.iconchanger.currentKeyIndex") != nil {
             defaults.set(defaults.integer(forKey: "com.iconchanger.currentKeyIndex"), forKey: "t2ki")
             defaults.removeObject(forKey: "com.iconchanger.currentKeyIndex")
-        }
-
-        if let old = KeychainHelper.load(key: "apiExtraKeys"), KeychainHelper.load(key: "t2k") == nil {
-            KeychainHelper.save(key: "t2k", value: old)
         }
     }
 }

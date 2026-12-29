@@ -35,6 +35,7 @@ enum AppAppearance: String, CaseIterable, Identifiable {
 
 struct AdvancedSettingsView: View {
     @State private var apiKey = ""
+    @State private var keychainError: String?
     @State private var apiTest: Task<Void, Never>?
     @State private var testResult: String? = nil
     @State private var testSuccess = false
@@ -87,8 +88,13 @@ struct AdvancedSettingsView: View {
             guard apiKey != value else { return }
             cancelAPITest()
             testResult = nil
+            do { try APIKeyManager.shared.update(primary: value) }
+            catch {
+                keychainError = error.localizedDescription
+                return
+            }
             apiKey = value
-            KeychainHelper.save(key: "apiKey", value: value)
+            usageCount = APIUsageTracker.shared.currentCount
         })
     }
 
@@ -164,10 +170,11 @@ struct AdvancedSettingsView: View {
             Section {
                 SecureField("API Key", text: apiKeyInput, prompt: Text("API Key"))
                     .labelsHidden()
-                    .task(id: apiKey) {
-                        do { try await Task.sleep(nanoseconds: 300_000_000) } catch { return }
-                        usageCount = APIUsageTracker.shared.currentCount
-                    }
+                    .disabled(keychainError != nil)
+                if let keychainError {
+                    Text(keychainError).foregroundStyle(.secondary)
+                    Button("Retry") { refreshAPISettings(retry: true) }
+                }
 
                 VStack(alignment: .leading, spacing: 8) {
                     Button(action: testAPI) {
@@ -181,7 +188,7 @@ struct AdvancedSettingsView: View {
                             Text(NSLocalizedString("Test API Connection", comment: "API settings button"))
                         }
                     }
-                    .disabled(IconRemoteRequestPolicy.normalizedAPIKey(apiKey) == nil || apiTest != nil || UIReviewMode.isEnabled)
+                    .disabled(keychainError != nil || IconRemoteRequestPolicy.normalizedAPIKey(apiKey) == nil || apiTest != nil || UIReviewMode.isEnabled)
 
                     if let result = testResult {
                         Label(result, systemImage: testSuccess ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
@@ -263,6 +270,7 @@ struct AdvancedSettingsView: View {
                 } label: {
                     Label(NSLocalizedString("Reset Local Counter", comment: "API setting"), systemImage: "arrow.counterclockwise")
                 }
+                .disabled(keychainError != nil)
                 Toggle(isOn: $extendedSearch) {
                     Label(NSLocalizedString("Extended Search", comment: "API setting"), systemImage: "text.magnifyingglass")
                 }
@@ -517,8 +525,15 @@ struct AdvancedSettingsView: View {
         }
     }
 
-    private func refreshAPISettings() {
-        let storedKey = KeychainHelper.load(key: "apiKey") ?? ""
+    private func refreshAPISettings(retry: Bool = false) {
+        let storedKey: String
+        do {
+            storedKey = try APIKeyManager.shared.load(retry: retry).primary
+            keychainError = nil
+        } catch {
+            storedKey = ""
+            keychainError = error.localizedDescription
+        }
         if apiKey != storedKey {
             cancelAPITest()
             testResult = nil

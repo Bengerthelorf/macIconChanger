@@ -75,12 +75,11 @@ class ConfigManager {
 
         let t2Active = UserDefaults.standard.bool(forKey: "t2e")
         let includeSensitive = password?.isEmpty == false
-        config.settings = AppSettings.shared.exportSettings(
-            tier2Enabled: t2Active,
-            includeSensitive: includeSensitive
-        )
-
         do {
+            config.settings = try AppSettings.shared.exportSettings(
+                tier2Enabled: t2Active,
+                includeSensitive: includeSensitive
+            )
             let jsonData = try JSONEncoder().encode(config)
             let ext: String
             let outputData: Data
@@ -99,6 +98,13 @@ class ConfigManager {
             return exportURL
         } catch {
             logger.error("Export failed: \(error.localizedDescription)")
+            if let problem = error as? APIKeyManager.AccessError {
+                showNotification(
+                    title: NSLocalizedString("Export Failed", comment: ""),
+                    message: problem.localizedDescription,
+                    success: false
+                )
+            }
             return nil
         }
     }
@@ -184,7 +190,7 @@ class ConfigManager {
 
             let importedSettings: Int
             if let settings = config.settings {
-                importedSettings = AppSettings.shared.importSettings(
+                importedSettings = try AppSettings.shared.importSettings(
                     settings,
                     includeSensitive: isEncrypted
                 )

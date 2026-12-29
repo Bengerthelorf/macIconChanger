@@ -142,6 +142,7 @@ enum APIError: Error, LocalizedError {
     case rateLimitExceeded(used: Int, limit: Int)
     case requestTimeout
     case apiKeyMissing
+    case keychainUnavailable
     case httpError(statusCode: Int, message: String)
     case noResults
     case networkError(String)
@@ -149,7 +150,7 @@ enum APIError: Error, LocalizedError {
     // Another spelling cannot fix an account or service-wide restriction.
     var stopsAlternateQueries: Bool {
         switch self {
-        case .rateLimitExceeded, .apiKeyMissing: return true
+        case .rateLimitExceeded, .apiKeyMissing, .keychainUnavailable: return true
         case .httpError(let status, _): return [401, 403, 429].contains(status)
         default: return false
         }
@@ -157,7 +158,7 @@ enum APIError: Error, LocalizedError {
 
     var isNonRetryable: Bool {
         switch self {
-        case .rateLimitExceeded, .apiKeyMissing, .noResults:
+        case .rateLimitExceeded, .apiKeyMissing, .keychainUnavailable, .noResults:
             return true
         case .httpError(let status, _):
             return (400..<500).contains(status) && status != 408
@@ -174,6 +175,8 @@ enum APIError: Error, LocalizedError {
             return NSLocalizedString("Request timed out. Check your network connection or increase the timeout in Settings.", comment: "API timeout error")
         case .apiKeyMissing:
             return NSLocalizedString("API key not configured. Add your macosicons.com API key in Settings.", comment: "API key missing error")
+        case .keychainUnavailable:
+            return NSLocalizedString("Couldn’t read the macOSicons API key from Keychain. Retry to allow access.", comment: "Keychain access unavailable")
         case .httpError(let statusCode, let message):
             if statusCode == 429 {
                 return NSLocalizedString("Too many requests. The API server is rate-limiting you. Try again later.", comment: "API 429 error")

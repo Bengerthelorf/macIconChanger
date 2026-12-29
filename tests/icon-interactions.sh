@@ -13,7 +13,7 @@ swiftc \
 "$TEST_ROOT/icon-interaction-tests"
 
 swiftc \
-    "$REPO_ROOT/IconChanger/Utilities/"{AppPaths,AppSettings,DiagnosticsLogger,KeychainHelper}.swift \
+    "$REPO_ROOT/IconChanger/Utilities/"{AppPaths,AppSettings,DiagnosticsLogger,KeychainHelper,APIKeyManager}.swift \
     "$REPO_ROOT/IconChanger/Services/"{IconInteractionPolicy,IconImageLoader,SharedTaskPool}.swift \
     "$REPO_ROOT/IconChanger/Config/ConfigurationArchive.swift" \
     "$REPO_ROOT/IconChanger/Models/IconRes.swift" \

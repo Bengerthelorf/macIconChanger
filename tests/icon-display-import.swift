@@ -7,7 +7,7 @@ enum IconDisplayImportTests {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let settings = AppSettings(defaults: defaults)
-        let initial = settings.exportSettings()
+        let initial = try settings.exportSettings()
         precondition(initial[IconGridLayout.sizeKey] == .int(96))
         precondition(initial["showCustomIconBadge"] == .bool(true))
         precondition(initial["dockPreviewMode"] == .string("dockOnly"))
@@ -20,12 +20,14 @@ enum IconDisplayImportTests {
         ]
         let archive = try JSONEncoder().encode(preferences)
         let decoded = try JSONDecoder().decode([String: ConfigurationValue].self, from: archive)
-        precondition(settings.importSettings(decoded) == preferences.count)
-        let result = settings.exportSettings()
+        let imported = try settings.importSettings(decoded)
+        precondition(imported == preferences.count)
+        let result = try settings.exportSettings()
         for (key, value) in preferences { precondition(result[key] == value, key) }
 
-        precondition(settings.importSettings([IconGridLayout.sizeKey: .string("96")]) == 0)
-        precondition(settings.importSettings([IconGridLayout.sizeKey: .int(Int.max)]) == 1)
+        let invalidSize = try settings.importSettings([IconGridLayout.sizeKey: .string("96")])
+        let large = try settings.importSettings([IconGridLayout.sizeKey: .int(Int.max)])
+        precondition(invalidSize == 0 && large == 1)
         precondition(defaults.integer(forKey: IconGridLayout.sizeKey) == 192)
         precondition(IconGridLayout.size(for: Int.min) == 64)
         precondition(IconGridLayout.columnCount(width: 0, iconSize: 96) == 1)
