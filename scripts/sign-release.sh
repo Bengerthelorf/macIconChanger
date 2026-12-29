@@ -45,6 +45,31 @@ unset IMPORT_PASSWORD
 security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" >/dev/null
 unset keychain_password
 
+# Hosted macOS runners can omit an imported keychain from the search list
+# used for chain resolution, even with --keychain. Preserve the existing list.
+# The EXIT trap removes the temporary keychain and its search-list entry.
+if [[ "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]; then
+    python3 - "$keychain" <<'PY'
+import shlex
+import subprocess
+import sys
+
+command = ["/usr/bin/security", "list-keychains", "-d", "user"]
+existing = shlex.split(subprocess.check_output(command, text=True))
+if sys.argv[1] not in existing:
+    subprocess.run([*command, "-s", sys.argv[1], *existing], check=True)
+PY
+fi
+
+# Match the exact fingerprint reported by Security.framework. Without -v,
+# find-identity includes self-signed identities outside Apple's trust chain.
+identity="$(printf '%s' "$identity" | tr '[:lower:]' '[:upper:]')"
+identities="$(security find-identity -p codesigning "$keychain")"
+if ! grep -Fq "$identity" <<< "$identities"; then
+    echo "The temporary keychain has no matching code signing identity." >&2
+    exit 1
+fi
+
 sign=(/usr/bin/codesign --force --sign "$identity" --keychain "$keychain" --timestamp=none)
 case "$target" in
     *.app)
