@@ -7,6 +7,7 @@ import SwiftUI
 
 enum AppFilter: String, CaseIterable, Identifiable {
     case all = "All"
+    case applications = "Applications"
     case dock = "Dock"
     case customized = "Customized"
     case notCustomized = "Not Customized"
@@ -59,6 +60,7 @@ private struct SidebarTarget: Identifiable {
     func matches(_ filter: AppFilter, customizedPaths: Set<String>, dockLayout: DockLayout) -> Bool {
         switch filter {
         case .all: return true
+        case .applications: return !isFolder
         case .dock: return !isFolder && dockLayout.allPaths.contains(item.comparisonPath)
         case .customized: return customizedPaths.contains(id)
         case .notCustomized: return !customizedPaths.contains(id)
@@ -100,6 +102,7 @@ struct IconList: View {
     @State private var aliasTarget: URL?
     @State private var appToRestore: AppItem?
     @State private var confirmAllApps = false
+    @State private var confirmRestoreSaved = false
     @State private var actionProgress: LocalizedStringKey?
     @State private var actionAlert: IconActionAlert?
     @State private var columns: NavigationSplitViewVisibility = .all
@@ -200,16 +203,33 @@ struct IconList: View {
         NSPasteboard.general.setString(text, forType: .string)
     }
 
+    private func rows(_ items: ArraySlice<SidebarTarget>) -> some View {
+        ForEach(items) { target in
+            let app = target.item
+            IconView(app: app, refreshTrigger: iconManager.iconRefreshTrigger,
+                     isCustomized: showCustomIconBadge && customizedPaths.contains(app.id),
+                     isFolder: target.isFolder)
+                .tag(app)
+                .help(app.url.displayPath())
+                .contextMenu { targetMenu(for: app, isFolder: target.isFolder) }
+        }
+    }
+
     private func sidebar(_ matches: [SidebarTarget]) -> some View {
-        List(selection: $selectedApp) {
-            ForEach(matches) { target in
-                let app = target.item
-                IconView(app: app, refreshTrigger: iconManager.iconRefreshTrigger,
-                         isCustomized: showCustomIconBadge && customizedPaths.contains(app.id),
-                         isFolder: target.isFolder)
-                    .tag(app)
-                    .help(app.url.displayPath())
-                    .contextMenu { targetMenu(for: app, isFolder: target.isFolder) }
+        // build() appends folders after applications. Filtering preserves that order.
+        let boundary = matches.firstIndex(where: \.isFolder) ?? matches.endIndex
+        let apps = matches[..<boundary]
+        let folders = matches[boundary...]
+        return List(selection: $selectedApp) {
+            if appFilter == .all || appFilter == .customized || appFilter == .notCustomized {
+                if !apps.isEmpty {
+                    Section("Applications") { rows(apps) }
+                }
+                if !folders.isEmpty {
+                    Section("Folders") { rows(folders) }
+                }
+            } else {
+                rows(matches[...])
             }
         }
         .listStyle(.sidebar)
@@ -244,7 +264,8 @@ struct IconList: View {
         let addingFolder = folders && folderManager.folders.isEmpty
         let title: LocalizedStringKey = folders
             ? "Select a folder to customize its icon"
-            : "Select an app to customize its icon"
+            : (appFilter == .applications || appFilter == .dock
+                ? "Select an app to customize its icon" : "Select an item to customize its icon")
         VStack(spacing: 10) {
             if !hasIndexed || (targets.isEmpty && (iconManager.isRefreshing || !iconManager.apps.isEmpty)) {
                 ProgressView("Loading").controlSize(.small)
@@ -372,6 +393,12 @@ struct IconList: View {
             Text(folderManager.addError ?? "")
         }
         .modifier(IconSearch(text: $searchText))
+        .confirmationDialog("Reapply saved custom icons?", isPresented: $confirmRestoreSaved) {
+            Button("Reapply") { Task { await restoreCachedIcons() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This replaces current icons with your saved icons, including light and dark variants. The system Dock will restart if any icons change.")
+        }
         .confirmationDialog("Reapply bundled icons to all eligible apps?", isPresented: $confirmAllApps) {
             Button("Continue") { Task { await escapeAllIcons() } }
             Button("Cancel", role: .cancel) {}
@@ -547,10 +574,11 @@ struct IconList: View {
                 Divider()
 
                 Button {
-                    Task { await restoreCachedIcons() }
+                    confirmRestoreSaved = true
                 } label: {
                     Label("Restore Cached Icons", systemImage: "arrow.clockwise")
                 }
+                .disabled(iconManager.isRestoring || actionProgress != nil)
 
                 Divider()
 

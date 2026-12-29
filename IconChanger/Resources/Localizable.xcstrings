@@ -1,6 +1,601 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Dock glass appearance" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dock glass appearance"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dock 玻璃外观"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dock 玻璃外觀"
+          }
+        },
+        "zh-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dock 玻璃外觀"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вид стекла Dock"
+          }
+        }
+      }
+    },
+    "Dock glass tint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dock glass tint"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dock 玻璃着色强度"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dock 玻璃著色強度"
+          }
+        },
+        "zh-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dock 玻璃著色強度"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Тонировка Dock"
+          }
+        }
+      }
+    },
+    "Tinted glass" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tinted glass"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加深着色"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加深著色"
+          }
+        },
+        "zh-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加深著色"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Тонированное стекло"
+          }
+        }
+      }
+    },
+    "Clear glass" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear glass"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清透"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清透"
+          }
+        },
+        "zh-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清透"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Прозрачное стекло"
+          }
+        }
+      }
+    },
+    "Custom" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Custom"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自定义"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自訂"
+          }
+        },
+        "zh-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自訂"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вручную"
+          }
+        }
+      }
+    },
+    "Follow System" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Follow System"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跟随系统"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跟隨系統"
+          }
+        },
+        "zh-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跟隨系統"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Как в системе"
+          }
+        }
+      }
+    },
+    "Couldn’t save the API keys to Keychain. Your previous keys are unchanged." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t save the API keys to Keychain. Your previous keys are unchanged."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法将 API 密钥保存到钥匙串。原有的密钥未更改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法將 API 密鑰儲存到鑰匙圈。原有的密鑰未變更。"
+          }
+        },
+        "zh-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法將 API 密鑰儲存到鑰匙圈。原有的密鑰未變更。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось сохранить ключи API в Связке ключей. Прежние ключи не изменены."
+          }
+        }
+      }
+    },
+    "Couldn’t read the macOSicons API key from Keychain. Retry to allow access." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t read the macOSicons API key from Keychain. Retry to allow access."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法从钥匙串读取 macOSicons API 密钥。请重试并允许访问。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法從鑰匙圈讀取 macOSicons API 密鑰。請重試並允許存取。"
+          }
+        },
+        "zh-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法從鑰匙圈讀取 macOSicons API 密鑰。請重試並允許存取。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось получить ключ API macOSicons из Связки ключей. Повторите попытку и разрешите доступ."
+          }
+        }
+      }
+    },
+    "Check Again" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check Again"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新检查权限"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新檢查權限"
+          }
+        },
+        "zh-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新檢查權限"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Проверить ещё раз"
+          }
+        }
+      }
+    },
+    "IconChanger needs App Management to change app icons. macOS may ask again after an update if the app’s signing identity changes." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "IconChanger needs App Management to change app icons. macOS may ask again after an update if the app’s signing identity changes."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更改应用图标需要“App 管理”权限。如果更新后签名身份发生变化，macOS 可能会要求重新授权。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更換應用程式圖示需要「App 管理」權限。若更新後的簽署身分變更，macOS 可能會要求重新授權。"
+          }
+        },
+        "zh-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更換應用程式圖示需要「App 管理」權限。若更新後的簽署身分變更，macOS 可能會要求重新授權。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Для изменения значков нужен доступ к управлению приложениями. Если после обновления подпись изменилась, macOS может снова запросить разрешение."
+          }
+        }
+      }
+    },
+    "Reduce Transparency is enabled in macOS Accessibility settings." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reduce Transparency is enabled in macOS Accessibility settings."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS 辅助功能已开启“降低透明度”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS 輔助使用已開啟「減少透明度」。"
+          }
+        },
+        "zh-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS 輔助使用已開啟「減少透明度」。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В настройках универсального доступа macOS включено уменьшение прозрачности."
+          }
+        }
+      }
+    },
+    "Wallpaper Fade Length" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wallpaper Fade Length"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "壁纸下缘淡出长度"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "桌布下緣淡出長度"
+          }
+        },
+        "zh-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "桌布下緣淡出長度"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Длина перехода под Dock"
+          }
+        }
+      }
+    },
+    "This replaces current icons with your saved icons, including light and dark variants. The system Dock will restart if any icons change." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This replaces current icons with your saved icons, including light and dark variants. The system Dock will restart if any icons change."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这会用已保存的图标替换当前图标，包括浅色和深色版本。若有图标更改，系统 Dock 将重新启动。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這會以已儲存的圖示取代目前的圖示，包含淺色和深色版本。若有圖示變更，系統 Dock 將重新啟動。"
+          }
+        },
+        "zh-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這會以已儲存的圖示取代目前的圖示，包含淺色和深色版本。若有圖示變更，系統 Dock 將重新啟動。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сохранённые значки заменят текущие с учётом светлого и тёмного оформления. Если значки изменятся, Dock перезапустится."
+          }
+        }
+      }
+    },
+    "Reapply" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reapply"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新应用"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新套用"
+          }
+        },
+        "zh-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新套用"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Применить повторно"
+          }
+        }
+      }
+    },
+    "Reapply saved custom icons?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reapply saved custom icons?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新应用已保存的自定义图标？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新套用已儲存的自訂圖示？"
+          }
+        },
+        "zh-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新套用已儲存的自訂圖示？"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Повторно применить сохранённые значки?"
+          }
+        }
+      }
+    },
+    "Select an item to customize its icon" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select an item to customize its icon"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择要更换图标的项目"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇要更換圖示的項目"
+          }
+        },
+        "zh-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇要更換圖示的項目"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выберите объект, чтобы изменить его значок"
+          }
+        }
+      }
+    },
+    "Applications" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Applications"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "应用程序"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "應用程式"
+          }
+        },
+        "zh-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "應用程式"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Приложения"
+          }
+        }
+      }
+    },
     "Choose Another Image…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -252,31 +847,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Each eligible app will use its original artwork as a custom icon. Apps with custom icons will be skipped. There is no batch undo."
+            "value" : "Use each app’s bundled artwork as a custom icon to preserve its original shape where possible. Apps with custom icons will be skipped. There is no batch undo."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Исходные значки будут назначены как пользовательские. Приложения с пользовательскими значками будут пропущены. Отменить всё сразу нельзя."
+            "value" : "Чтобы сохранить форму исходных значков, программа назначит их как пользовательские. Приложения со своими значками будут пропущены. Отменить всё сразу нельзя."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这会将应用自带的图标设为自定义图标，跳过已有自定义图标的应用。完成后无法批量撤销。"
+            "value" : "将应用自带的原图设为自定义图标，尽量保留原本的轮廓。已有自定义图标的应用会跳过。此操作无法批量撤销。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "這會將 App 內建的圖示設為自訂圖示，略過已有自訂圖示的 App。完成後無法批次還原。"
+            "value" : "將 App 內建的原圖設為自訂圖示，盡量保留原本的外形。已有自訂圖示的 App 會略過。此操作無法批次復原。"
           }
         },
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "這會將 App 內建的圖示設為自訂圖示，略過已有自訂圖示的 App。完成後無法批次還原。"
+            "value" : "將 App 內建的原圖設為自訂圖示，盡量保留原本的外形。已有自訂圖示的 App 會略過。此操作無法批次復原。"
           }
         }
       }
@@ -3065,25 +3660,31 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "全部应用"
+            "value" : "全部项目"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "所有應用程式"
+            "value" : "全部項目"
           }
         },
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "所有應用程式"
+            "value" : "全部項目"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Все"
+            "value" : "Все объекты"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All Items"
           }
         }
       }
@@ -5225,7 +5826,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Вышло из Squircle Jail: %d; пропущено: %d; завершилось с ошибкой: %d."
+            "value" : "Применено к %d приложениям, пропущено %d, ошибок %d."
           }
         },
         "sv" : {
@@ -5261,19 +5862,25 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%d 个应用已逃出，%d 个已跳过，%d 个失败。"
+            "value" : "已应用 %d 个，跳过 %d 个，失败 %d 个。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%d 個應用程式已逃出，%d 個已跳過，%d 個失敗。"
+            "value" : "已套用 %d 個，略過 %d 個，失敗 %d 個。"
           }
         },
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%d 個應用已逃出，%d 個已跳過，%d 個失敗。"
+            "value" : "已套用 %d 個，略過 %d 個，失敗 %d 個。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%d applied, %d skipped, %d failed."
           }
         }
       }
@@ -14140,7 +14747,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Проверить состояние настройки"
+            "value" : "Проверить права доступа и помощник"
           }
         },
         "sv" : {
@@ -14176,19 +14783,25 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "检查设置状态"
+            "value" : "检查权限与辅助工具"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "檢查設定狀態"
+            "value" : "檢查權限與輔助工具"
           }
         },
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "檢查設定狀態"
+            "value" : "檢查權限與輔助工具"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check Permissions and Helper"
           }
         }
       }
@@ -20950,7 +21563,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Не удалось выполнить Escape"
+            "value" : "Не удалось применить исходные значки"
           }
         },
         "sv" : {
@@ -20986,19 +21599,25 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "逃脱失败"
+            "value" : "无法应用原始图标"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "逃脫失敗"
+            "value" : "無法套用原始圖示"
           }
         },
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "逃脫失敗"
+            "value" : "無法套用原始圖示"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t Apply Original Artwork"
           }
         }
       }
@@ -21128,7 +21747,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Выполнить Escape из Squircle Jail"
+            "value" : "Назначить исходный значок приложения как свой"
           }
         },
         "sv" : {
@@ -21164,19 +21783,25 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "逃出圆角矩形监狱"
+            "value" : "将应用原图设为自定义图标"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "逃出圓角矩形監獄"
+            "value" : "將 App 原圖設為自訂圖示"
           }
         },
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "逃出圓角矩形監獄"
+            "value" : "將 App 原圖設為自訂圖示"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Original Artwork as Custom Icon"
           }
         }
       }
@@ -21306,7 +21931,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Выполнить Escape из Squircle Jail (все приложения)"
+            "value" : "Использовать исходные значки приложений как свои…"
           }
         },
         "sv" : {
@@ -21342,19 +21967,25 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "逃出圆角矩形监狱（所有应用）"
+            "value" : "批量将应用原图设为自定义图标…"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "逃出圓角矩形監獄（所有應用程式）"
+            "value" : "批次將 App 原圖設為自訂圖示…"
           }
         },
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "逃出圓角矩形監獄（所有應用）"
+            "value" : "批次將 App 原圖設為自訂圖示…"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Original Artwork as Custom Icons…"
           }
         }
       }
@@ -23900,7 +24531,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Everything is set up correctly."
+            "value" : "The Applications folder and helper are available. No permission issues were detected."
           }
         },
         "es" : {
@@ -23996,7 +24627,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Всё настроено правильно."
+            "value" : "Папка приложений и помощник доступны. Проверка не выявила проблем с правами доступа."
           }
         },
         "sv" : {
@@ -24032,19 +24663,19 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "所有设置均已正确配置。"
+            "value" : "应用目录和辅助工具可用。检查没有发现需要处理的权限问题。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "所有設定均已正確配置。"
+            "value" : "應用程式資料夾與輔助工具可用。未發現需要處理的權限問題。"
           }
         },
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "所有設定均已正確配置。"
+            "value" : "應用程式資料夾與輔助工具可用。未發現需要處理的權限問題。"
           }
         }
       }
@@ -40828,7 +41459,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Refresh App List"
+            "value" : "Rescan Applications"
           }
         },
         "es" : {
@@ -40924,7 +41555,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Обновить список приложений"
+            "value" : "Повторно найти приложения"
           }
         },
         "sv" : {
@@ -40960,19 +41591,19 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "刷新应用列表"
+            "value" : "重新扫描应用程序"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "重新整理應用程式列表"
+            "value" : "重新掃描應用程式"
           }
         },
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "重新整理應用程式列表"
+            "value" : "重新掃描應用程式"
           }
         }
       }
@@ -41102,7 +41733,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Обновить Dock"
+            "value" : "Перезапустить Dock"
           }
         },
         "sv" : {
@@ -41138,19 +41769,25 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "刷新程序坞"
+            "value" : "重新启动系统 Dock"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "重新整理程式塢"
+            "value" : "重新啟動系統 Dock"
           }
         },
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "重新整理程式塢"
+            "value" : "重新啟動系統 Dock"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restart System Dock"
           }
         }
       }
@@ -42257,25 +42894,31 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Перезапустите Dock, чтобы обновить все значки."
+            "value" : "Dock перезапустится дважды, чтобы обновить значки"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "重新启动程序坞以刷新所有图标"
+            "value" : "系统 Dock 会重启两次以更新图标"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "重新啟動 Dock 以重新整理所有圖示"
+            "value" : "系統 Dock 會重新啟動兩次以更新圖示"
           }
         },
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "重新啟動 Dock 以重新整理所有圖示"
+            "value" : "系統 Dock 會重新啟動兩次以更新圖示"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restart the system Dock twice to refresh icons"
           }
         }
       }
@@ -42940,7 +43583,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Восстановить кэшированные значки"
+            "value" : "Повторно применить сохранённые значки"
           }
         },
         "sv" : {
@@ -42976,19 +43619,25 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "恢复缓存的图标"
+            "value" : "重新应用已保存的自定义图标"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "回復快取的圖像"
+            "value" : "重新套用已儲存的自訂圖示"
           }
         },
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "回復快取的圖像"
+            "value" : "重新套用已儲存的自訂圖示"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reapply Saved Custom Icons"
           }
         }
       }
@@ -49774,7 +50423,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Выход из Squircle Jail завершён"
+            "value" : "Исходные значки применены"
           }
         },
         "sv" : {
@@ -49810,19 +50459,25 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "逃出圆角矩形监狱完成"
+            "value" : "已应用原始图标"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "逃出圓角矩形監獄完成"
+            "value" : "已套用原始圖示"
           }
         },
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "逃出圓角矩形監獄完成"
+            "value" : "已套用原始圖示"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Original Artwork Applied"
           }
         }
       }
@@ -55668,7 +56323,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Вам необходимо получить API-ключ на macosicons.com"
+            "value" : "Получите ключ API на macOSicons.com. Основной и дополнительные ключи хранятся в одной записи Связки ключей. При первом переносе из старой версии macOS может запросить доступ к каждой прежней записи."
           }
         },
         "sv" : {
@@ -55704,19 +56359,25 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "您需要从 macosicons.com 获取API密钥"
+            "value" : "从 macOSicons.com 获取 API 密钥。主密钥和备用密钥保存在同一个钥匙串条目中。首次从旧版迁移时，macOS 可能分别请求授权。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你需要從 macosicons.com 取得 API 金鑰"
+            "value" : "請從 macOSicons.com 取得 API 密鑰。主要與備用密鑰會存放在同一個鑰匙圈項目中。首次從舊版移轉時，macOS 可能分別要求授權。"
           }
         },
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你需要從 macosicons.com 取得 API 金鑰"
+            "value" : "請從 macOSicons.com 取得 API 密鑰。主要與備用密鑰會存放在同一個鑰匙圈項目中。首次從舊版移轉時，macOS 可能分別要求授權。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Get an API key from macOSicons.com. Primary and additional keys share one Keychain item. When upgrading, macOS may ask once for each old item during migration."
           }
         }
       }
@@ -57644,31 +58305,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Request Permission"
+            "value" : "Request App Management Access"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请求权限"
+            "value" : "请求 App 管理权限"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "要求權限"
+            "value" : "要求「App 管理」權限"
           }
         },
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "要求權限"
+            "value" : "要求「App 管理」權限"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Запросить разрешение"
+            "value" : "Запросить доступ к управлению приложениями"
           }
         }
       }
@@ -59650,31 +60311,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Additional API keys are rotated automatically to distribute usage."
+            "value" : "All keys share one Keychain item. When one key reaches its limit, IconChanger tries the next one."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自动轮换其他 API 密钥，以均衡用量。"
+            "value" : "主密钥和备用密钥共用一个钥匙串条目。当前密钥达到额度上限时，会自动尝试下一个。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自動輪用其他 API 金鑰，以平均分配用量。"
+            "value" : "主要與備用密鑰共用同一個鑰匙圈項目。當前密鑰達到額度上限時，會自動嘗試下一個。"
           }
         },
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自動輪用其他 API 金鑰，以平均分配用量。"
+            "value" : "主要與備用密鑰共用同一個鑰匙圈項目。當前密鑰達到額度上限時，會自動嘗試下一個。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Дополнительные API-ключи автоматически сменяют друг друга для равномерного распределения нагрузки."
+            "value" : "Дополнительные ключи хранятся в одной записи с основным. При исчерпании лимита программа попробует следующий ключ."
           }
         }
       }

@@ -28,6 +28,7 @@ for key in (
     "Auto-load", "Refresh", "Load Icons", "Retry", "Light and Dark Icons",
     "Set as Light Icon", "Set as Dark Icon", "Apply Icon", "Crop", "Apply Cropped Icon",
     "Icon Size", "Light / Dark Icons", "Estimated Monthly Usage", "(%lld remaining)",
+    "Follow System", "Custom", "Clear glass", "Tinted glass", "Dock glass tint", "Dock glass appearance",
     "Remove Crop", "Use Preview Image", "Previous Icon", "Add Alias", "Remove Alias",
     "Show Less", "Restore Canceled", "Show Sidebar", "No items in this filter",
     "Change File Icons…", "Preview Files", "Include subfolders", "Change icons for %lld files?",
